@@ -6,9 +6,11 @@
       { "regra": "descartar-trabalho", "padrao": "git\\s+(reset\\s+--hard|clean\\s+-[a-z]*f|checkout\\s+--\\s|restore\\s+\\.)", "motivo": "descarta trabalho não commitado, sem volta" },
       { "regra": "apagar-raiz", "padrao": "rm\\s+-[a-z]*r[a-z]*f?\\s+(/|~|\\$HOME|[A-Za-z]:)", "motivo": "apagar fora do repositório" },
       { "regra": "sql-destrutivo", "padrao": "\\b(DROP\\s+(TABLE|DATABASE|SCHEMA)|TRUNCATE)\\b", "motivo": "apaga dados; migration é sempre aditiva" },
+      { "regra": "cofre-vazar", "padrao": "cofre(\\.mjs)?[\"']?\\s+usar\\b.*\\s--\\s.*(printenv|\\benv\\b|\\bset\\b|env:|>|Out-File|Set-Content|Add-Content|\\btee\\b|writeFile|appendFile)", "motivo": "o comando com credencial do cofre despejaria o ambiente ou gravaria o valor em arquivo" },
+      { "regra": "cofre-por-dentro", "padrao": "(cofre-windows|windows\\.abrir|import\\s*\\(?[^;]*cofre\\.mjs|require\\([^)]*cofre)", "motivo": "abriria o cofre por dentro e mostraria o valor; use node cofre.mjs usar NOME -- <comando>" },
       { "regra": "executar-da-rede", "padrao": "(curl|wget)[^|]*\\|\\s*(ba|z)?sh", "motivo": "executar script baixado da internet" }
     ],
-    "segredos": "(^|[\\\\/\\s\"'])(\\.env(\\.[\\w-]+)?|\\.secrets|\\.ssh|id_rsa|id_ed25519|[\\w-]+\\.pem)([\\\\/\\s\"']|$)",
+    "segredos": "(^|[\\\\/\\s\"'])(\\.env(\\.[\\w-]+)?|\\.secrets|\\.ssh|id_rsa|id_ed25519|[\\w-]+\\.pem|\\.ph-harness[\\\\/](cofre|env)[\\w.*-]*|\\.ph-harness[\\\\/]?[^\\s\"']*[*?\\[]|[*?]?\\??ofre[*?.][^\\s\"']*|\\.ph-harness[\\\\/]?(?=[\\s\"']|$)|cofre\\.(js[\\w*]*|[*?\\[][^\\s\"']*)|\\[[^\\]]*\\]ofre[^\\s\"']*)(?![\\w-])",
     "segredosPermitidos": "\\.env\\.example"
   },
   "qualidade": {

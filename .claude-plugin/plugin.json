@@ -1,6 +1,6 @@
 {
   "name": "ph-harness",
-  "version": "0.14.0",
+  "version": "0.15.0",
   "description": "Linha de produção para o Claude Code: entrevista, ficha aprovada, etapas com prova, inspeção e memória num banco no seu PC.",
   "author": { "name": "Mateus Caldas" }
 }

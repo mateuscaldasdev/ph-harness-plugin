@@ -35,7 +35,8 @@ export const metodo = () =>
     .replaceAll('{{SKILL}}', join(import.meta.dirname, 'skill.mjs'))
     .replaceAll('{{AUDITAR}}', join(import.meta.dirname, 'auditar.mjs'))
     .replaceAll('{{APLICAR}}', join(import.meta.dirname, 'aplicar.mjs'))
-    .replaceAll('{{CORRECAO}}', join(import.meta.dirname, 'correcao.mjs'));
+    .replaceAll('{{CORRECAO}}', join(import.meta.dirname, 'correcao.mjs'))
+    .replaceAll('{{COFRE}}', join(import.meta.dirname, 'cofre.mjs'));
 
 // o poteto-mode não fica mais pendurado no início: mora na biblioteca e entra quando a atividade é de código
 export const contextoInicial = () => metodo();
@@ -78,7 +79,9 @@ ${montarResumo(memoria, join(import.meta.dirname, 'cerebro.mjs'))}`;
     const { lerAtividade, ponteiro } = await import('./ponteiro.mjs');
     const { raiz } = await import('../hooks/lib.mjs');
     const atual = ponteiro(lerAtividade(raiz()), origem);
-    process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: `${contextoInicial()}\n\n${memoria}${aviso}${atual ? `\n\n${atual}` : ''}` } }));
+    // cofre: só os nomes do que está guardado; o valor nunca entra no contexto
+    const cofre = await import('./cofre.mjs').then((m) => m.resumo()).catch(() => '');
+    process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: `${contextoInicial()}\n\n${memoria}${cofre ? `\n\n${cofre}` : ''}${aviso}${atual ? `\n\n${atual}` : ''}` } }));
   } else if (arg) {
     const caminho = acharSkill(arg);
     if (!caminho) {

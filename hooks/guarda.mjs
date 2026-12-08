@@ -1,4 +1,6 @@
 // PreToolUse: barra o que não tem volta antes de executar.
+import { homedir } from 'node:os';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { bloquear, casa, config, entrada } from './lib.mjs';
 import { registrar } from '../scripts/evento.mjs';
 
@@ -9,10 +11,67 @@ const barrar = async (regra, motivo, como) => {
 };
 const { guarda } = config();
 
-const alvo = [args.command, args.file_path, args.path, args.pattern].filter(Boolean).join(' ');
+const alvo = [args.command, args.file_path, args.path, args.pattern, args.glob].filter(Boolean).join(' ');
 
 if (casa(guarda.segredos, alvo) && !casa(guarda.segredosPermitidos, alvo)) {
   await barrar('segredo', `${ferramenta} tocaria um arquivo de segredo.`, 'use o segredo pelo ambiente; nunca leia nem escreva o arquivo.');
+}
+
+// Caminho que passa pela pasta do cofre: é ela, está dentro dela ou está acima dela (ex.: a pasta do usuário).
+// Não é lista de grafias: cada caminho é expandido (~, $HOME, ${env:USERPROFILE}, %USERPROFILE%, /c/) e comparado.
+const pastaCofre = resolve(dirname(process.env.HARNESS_COFRE || join(homedir(), '.ph-harness', 'cofre.json')));
+const variavel = (nome) => {
+  if (/^home$/i.test(nome)) return process.env.HOME || homedir();
+  const chave = Object.keys(process.env).find((k) => k.toLowerCase() === nome.toLowerCase());
+  return chave ? process.env[chave] : null;
+};
+const expandir = (bruto) => {
+  let p = String(bruto).replace(/^["']|["']$/g, '');
+  p = p.replace(/^~(?=[\\/]|$)/, homedir());
+  p = p.replace(/\$\{(?:env:)?(\w+)\}|\$env:(\w+)|\$(\w+)|%(\w+)%/gi, (tudo, a, b, c, d) => variavel(a || b || c || d) ?? tudo);
+  p = p.replace(/^\/([a-zA-Z])(?=\/|$)/, '$1:/').replace(/^([a-zA-Z]:)$/, '$1/');
+  return p;
+};
+const passaPeloCofre = (bruto) => {
+  let p = expandir(bruto);
+  if (/[$%]/.test(p)) return false; // variável desconhecida: não dá para saber
+  // curinga: vale a pasta onde ele está (ela pode casar com .ph-harness)
+  const curinga = p.search(/[*?[]/);
+  if (curinga >= 0) {
+    const corte = Math.max(p.lastIndexOf('/', curinga), p.lastIndexOf('\\', curinga));
+    if (corte < 0) return false;
+    p = p.slice(0, corte + 1);
+  }
+  if (!/^([a-zA-Z]:)?[\\/]/.test(p) && !p.startsWith('.')) return false;
+  const base = resolve(p);
+  const subir = relative(base, pastaCofre);
+  const descer = relative(pastaCofre, base);
+  const acima = !subir || (!subir.startsWith('..') && !isAbsolute(subir));
+  const dentro = !descer.startsWith('..') && !isAbsolute(descer);
+  return acima || dentro;
+};
+
+if ((ferramenta === 'Grep' || ferramenta === 'Glob') && args.path && passaPeloCofre(args.path)) {
+  await barrar('segredo', `${ferramenta} em ${args.path} passaria pela pasta do cofre.`, 'busque numa pasta de projeto, não na pasta do usuário.');
+}
+
+if ((ferramenta === 'Bash' || ferramenta === 'PowerShell') && args.command) {
+  const cmd = String(args.command);
+  // busca recursiva de conteúdo, ou leitura com curinga
+  const busca = /(^|[\s|;&(])(grep|egrep|fgrep)\b[^|;&]*\s(-\w*[rR]\w*|--recursive|--dereference-recursive)\b/i.test(cmd)
+    || /(^|[\s|;&(])(rg|ag|ack)(\.exe)?\s/i.test(cmd)
+    || /(^|[\s|;&(])findstr\b[^|;&]*\s\/s\b/i.test(cmd)
+    || /(-Recurse\b|\s-r\b)[\s\S]*\b(Select-String|sls|Get-Content|gc|cat|type)\b|\b(Select-String|sls)\b[\s\S]*-Recurse\b/i.test(cmd)
+    || /(^|[\s|;&(])(gci|ls|dir|Get-ChildItem)\b[^|;&]*-Recurse\b/i.test(cmd);
+  const leitura = /(^|[\s|;&(])(grep|egrep|fgrep|rg|ag|ack|findstr|Select-String|sls|cat|type|gc|Get-Content|head|tail|less|more|strings|xxd|od|sed|awk|cp|copy|Copy-Item|tar|zip|Compress-Archive)\b/i.test(cmd);
+  const tokens = cmd.match(/"[^"]*"|'[^']*'|[^\s|;&()<>=,]+/g) ?? [];
+  const passa = tokens.filter((t) => !/^-/.test(t)).find((t) => {
+    const tem = /[*?[]/.test(t);
+    return (busca || (leitura && tem)) && passaPeloCofre(t);
+  });
+  if (passa) {
+    await barrar('segredo', `${ferramenta} buscaria ou leria a partir de ${passa}, que passa pela pasta do cofre.`, 'busque numa pasta de projeto, não na pasta do usuário.');
+  }
 }
 
 if (ferramenta === 'Bash' || ferramenta === 'PowerShell') {
