@@ -3,11 +3,11 @@
 //   produção (ficha aprovada): não para até o fim; só pausa se estiver aguardando o cliente
 //   fim: toda etapa com entrega e prova, inspeção aprovada, prova final e lints
 import { existsSync, readdirSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { resolve } from 'node:path';
 
 export const temEntrega = (raiz, caminho) => {
   if (!caminho) return false;
-  const p = join(raiz, caminho);
+  const p = resolve(raiz, caminho); // absoluto vale: a central entrega em outras pastas
   if (!existsSync(p)) return false;
   const s = statSync(p);
   return s.isDirectory() ? readdirSync(p).length > 0 : s.size > 0;

@@ -16,10 +16,10 @@ Precisa do Claude Code e do Node 22.13 ou mais novo (https://nodejs.org). Três 
    ```
    Se perguntar onde instalar, escolha **para você** (user): vale em todas as pastas, uma instalação só.
 2. Abra um chat novo.
-3. Responda as boas-vindas: quatro perguntas em botões (o que você faz, seus projetos, como prefere as
-   respostas e se quer o plugin sempre atualizado sozinho). Pronto.
+3. Um clique para o plugin se manter sempre atualizado sozinho, e peça o que precisa ("faz um reel
+   sobre…"). Se faltar algo para entregar certo, ele pergunta antes de fazer.
 
-Depois é só pedir o que precisa ("faz um reel sobre…"). Não há
+Não há
 banco para instalar nem Python: a memória é um arquivo no seu PC (`~/.ph-harness/cerebro.db`), criado
 na primeira sessão, e cada pasta de trabalho vira um projeto sozinha. Já vêm as skills `reel-roteiro`,
 `legenda` e `texto-humano`, com as conferências em Node.

@@ -36,5 +36,10 @@
   "linha": {
     "ativa": true,
     "voltasPorEtapa": 3
+  },
+  "memoria": {
+    "correcao": ["n[aã]o (era|é|e) (isso|assim)","(voc[eê]|tu) errou","(est[aá]|t[aá]) errado","j[aá] (te )?(falei|disse|pedi|expliquei)","eu (j[aá] )?(te )?(disse|falei|pedi) (que|pra|para|isso)","(para|pare) de (fazer|usar|colocar|inventar|perguntar|mudar|mexer)","n[aã]o fa[cç]a (mais )?isso","nunca mais (fa[cç]a|use|coloque|mude|mexa|invente|pergunte)","de novo (isso|esse|essa)","(t[aá]|est[aá]) me confundindo","n[aã]o (é|e) o que eu (pedi|quero|falei)"],
+    "maxBloqueios": 3,
+    "prazoMs": 6000
   }
 }

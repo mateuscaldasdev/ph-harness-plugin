@@ -3,10 +3,11 @@ import { existsSync, readFileSync } from 'node:fs';
 import { extname, join, relative } from 'node:path';
 import { avaliarLints } from '../scripts/biblioteca.mjs';
 import { bloquear, casa, config, emAtividade, entrada, raiz } from './lib.mjs';
+import { registrar } from '../scripts/evento.mjs';
 
 if (!emAtividade()) process.exit(0);
 
-const { tool_input: args = {} } = entrada();
+const { tool_input: args = {}, session_id: sessao = null } = entrada();
 const arquivo = args.file_path;
 if (!arquivo || !existsSync(arquivo)) process.exit(0);
 
@@ -35,4 +36,5 @@ if (q.texto.pastas.some((p) => caminho.startsWith(`${p}/`))) {
   if (existsSync(arqAtividade)) falhas.push(...avaliarLints(texto, JSON.parse(readFileSync(arqAtividade, 'utf8')).lints ?? []));
 }
 
+await registrar({ tipo: 'lint', nome: caminho, passou: !falhas.length, sessao, detalhe: { falhas } });
 if (falhas.length) bloquear('qualidade', `${caminho}\n- ${falhas.join('\n- ')}`, 'corrija a causa no arquivo; não cale a regra.');

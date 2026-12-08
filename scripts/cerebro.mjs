@@ -22,7 +22,7 @@ export const carregarEnv = (ambiente = process.env, arquivo = ambiente.HARNESS_E
 };
 carregarEnv();
 
-export const TABELAS = ['frente', 'projeto', 'decisao', 'preferencia', 'atividade', 'verificacao', 'licao', 'sessao', 'conhecimento', 'skill'];
+export const TABELAS = ['frente', 'projeto', 'decisao', 'preferencia', 'atividade', 'verificacao', 'licao', 'sessao', 'conhecimento', 'skill', 'perfil', 'evento'];
 
 const AJUDA = `uso:
   cerebro ping

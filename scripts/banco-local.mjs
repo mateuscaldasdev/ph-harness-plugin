@@ -7,6 +7,7 @@
 import { mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { NEGACAO } from './busca.mjs';
 
 // node:sqlite ainda avisa que é experimental em algumas versões: o aviso sujaria a saída dos hooks
 const emitir = process.emitWarning;
@@ -41,12 +42,35 @@ create table if not exists skill (nome text primary key, descricao text not null
   entrega text not null default '{}', origem text not null, licenca text, usos integer not null default 0, atualizado_em text not null default ${AGORA});
 insert or ignore into frente (id, descricao) values ('back-end','APIs, banco, serviços'), ('front-end','telas e componentes'),
   ('ui-ux','desenho de experiência e interface'), ('postagem','redes sociais'), ('harness','o próprio cérebro');
+create table if not exists perfil (chave text primary key, valor text not null, origem text not null, atualizado_em text not null default ${AGORA});
+create table if not exists evento (id integer primary key autoincrement, quando text not null default ${AGORA}, sessao text, projeto_id text,
+  atividade_id text, tipo text not null, nome text not null, passou integer, detalhe text not null default '{}');
+create index if not exists evento_quando on evento (quando);
 `;
 
+// Memória 2.0 (igual a db/migrations/0007_memoria2.sql): colunas novas na preferência, só acrescenta
+const COLUNAS_NOVAS = [
+  ['preferencia', 'tipo', "text not null default 'faca' check (tipo in ('faca','nunca'))"],
+  ['preferencia', 'projeto_id', 'text references projeto(id)'],
+  ['preferencia', 'trava', 'text'],
+  ['preferencia', 'substitui', 'integer references preferencia(id)'],
+  ['preferencia', 'ativa', 'integer not null default 1'],
+];
+const migrar = (db) => {
+  const novas = COLUNAS_NOVAS.filter(([t, c]) => !colunas(db, t).includes(c));
+  for (const [t, c, def] of novas) db.exec(`alter table ${t} add column ${c} ${def}`);
+  if (!novas.some(([, c]) => c === 'tipo')) return;
+  // primeira vez: preferências que começam por nunca/não viram negativação, e a lição vira negativação
+  const marcar = db.prepare("update preferencia set tipo = 'nunca' where id = ?");
+  for (const p of db.prepare("select id, regra from preferencia where tipo = 'faca'").all()) if (NEGACAO.test(p.regra)) marcar.run(p.id);
+  db.exec(`insert or ignore into preferencia (regra, origem, tipo, frente_id, trava)
+    select 'Nunca: ' || erro, 'licao#' || id, 'nunca', frente_id, trava from licao`);
+};
+
 // colunas guardadas como texto JSON (jsonb no servidor) e como 0/1 (boolean no servidor)
-const JSON_COL = { projeto: ['resumo'], atividade: ['pronto'], sessao: ['resumo'], skill: ['arquivos', 'pronto', 'lints', 'recebe', 'entrega'] };
-const BOOL_COL = { verificacao: ['passou'] };
-const CHAVE = { skill: 'nome' };
+const JSON_COL = { projeto: ['resumo'], atividade: ['pronto'], sessao: ['resumo'], skill: ['arquivos', 'pronto', 'lints', 'recebe', 'entrega'], evento: ['detalhe'] };
+const BOOL_COL = { verificacao: ['passou'], evento: ['passou'], preferencia: ['ativa'] };
+const CHAVE = { skill: 'nome', perfil: 'chave' };
 
 export const caminhoDoBanco = (ambiente = process.env) => ambiente.HARNESS_DB || join(homedir(), '.ph-harness', 'cerebro.db');
 
@@ -58,6 +82,7 @@ export const abrir = (arquivo = caminhoDoBanco()) => {
   // hooks podem abrir o banco ao mesmo tempo: espera em vez de falhar
   db.exec('pragma busy_timeout = 5000; pragma journal_mode = wal; pragma foreign_keys = on;');
   db.exec(ESQUEMA);
+  migrar(db);
   abertos.set(arquivo, db);
   return db;
 };
@@ -140,7 +165,7 @@ export const traduzirFiltro = (db, tabela, filtro = '') => {
   return { onde: onde.length ? ` where ${onde.join(' and ')}` : '', valores, select, ordem, limite, conflito };
 };
 
-const TABELAS = ['frente', 'projeto', 'decisao', 'preferencia', 'atividade', 'verificacao', 'licao', 'sessao', 'conhecimento', 'skill'];
+const TABELAS = ['frente', 'projeto', 'decisao', 'preferencia', 'atividade', 'verificacao', 'licao', 'sessao', 'conhecimento', 'skill', 'perfil', 'evento'];
 
 export const chamarLocal = (acao, tabela, { filtro = '', dados, arquivo } = {}) => {
   if (!TABELAS.includes(tabela)) throw new Error(`tabela desconhecida: ${tabela}`);

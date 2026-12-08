@@ -6,8 +6,9 @@ import { bloquear, config, entrada, raiz } from './lib.mjs';
 import { registrarAtividade } from '../scripts/cerebro.mjs';
 import { lintarEntregas } from '../scripts/biblioteca.mjs';
 import { avaliarParada } from '../scripts/linha.mjs';
+import { registrar } from '../scripts/evento.mjs';
 
-const { hook_event_name: evento } = entrada();
+const { hook_event_name: evento, session_id: sessao = null } = entrada();
 const { pronto, qualidade } = config();
 const caminho = join(raiz(), pronto.arquivo);
 if (!existsSync(caminho)) process.exit(0);
@@ -36,6 +37,8 @@ const lerInspecao = () => {
 const veredito = avaliarParada(atividade, { raiz: raiz(), rodar, inspecao: lerInspecao(), lintar: () => lintarEntregas(raiz(), qualidade.texto.pastas, atividade.lints) });
 if (veredito.acao === 'livre') process.exit(0);
 
+const anotar = (nome, passou, detalhe = {}) => registrar({ tipo: 'prova', nome, passou, sessao, atividade: atividade.id ?? null, detalhe });
+
 const salvar = async (mudanca, falhasGravadas = []) => {
   const nova = { ...atividade, ...mudanca };
   writeFileSync(caminho, JSON.stringify(nova, null, 2));
@@ -46,6 +49,7 @@ const salvar = async (mudanca, falhasGravadas = []) => {
 
 if (veredito.acao === 'pronta') {
   await salvar({ estado: 'pronta', tentativas: 0 });
+  await anotar('atividade pronta', true);
   // expedição: limpar é melhor que compactar; o estado já está no arquivo e no banco
   process.stdout.write(JSON.stringify({ systemMessage: `"${atividade.resultado ?? atividade.ficha?.sai}" pronto e gravado. Pode limpar o chat (/clear): o próximo começa do banco, sem arrastar este contexto.` }));
   process.exit(0);
@@ -57,8 +61,10 @@ const tentativas = (atividade.progresso === feitas ? (atividade.tentativas ?? 0)
 const falhas = veredito.falhas ?? [];
 if (tentativas >= pronto.maxTentativas) {
   await salvar({ estado: 'bloqueada', tentativas, falhas: falhas.length ? falhas : [veredito.motivo] }, falhas);
+  await anotar('atividade bloqueada', false, { falhas });
   process.stderr.write(`BLOCKED: ${tentativas} voltas sem cumprir o pronto. Diga ao cliente o que falta (feito, não feito e por quê, precisa de você).\n`);
   process.exit(0);
 }
 await salvar({ tentativas, progresso: feitas });
+await anotar(veredito.regra, false, { motivo: veredito.motivo, volta: tentativas, falhas });
 bloquear(veredito.regra, `${veredito.motivo} (volta ${tentativas}/${pronto.maxTentativas})${falhas.length ? `\n${falhas.join('\n\n')}` : ''}`, veredito.como);

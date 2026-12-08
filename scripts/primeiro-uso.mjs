@@ -40,12 +40,10 @@ export const ligarAtualizacao = (casa = homedir()) => {
   return catalogos[CATALOGO];
 };
 
-export const textoBoasVindas = (script = join(import.meta.dirname, 'primeiro-uso.mjs'), cerebro = join(import.meta.dirname, 'cerebro.mjs')) => `Primeiro chat desta pessoa com o PH Harness. Antes de qualquer outra coisa (mesmo que ela já tenha pedido algo), dê boas-vindas em duas linhas e faça estas perguntas, uma por vez, em botões, com palavras simples:
-1. O que você faz? (ex.: tenho um negócio local · crio conteúdo · desenvolvo software · agência ou consultoria) -> grave como preferência.
-2. Em que projetos você trabalha? Peça o nome e a pasta de cada um -> grave cada um como projeto (node "${cerebro}" gravar projeto '{"id":"...","nome":"..."}').
-3. Como prefere as respostas? (curtas e diretas · explicadas passo a passo · com tabela do que falta) -> grave como preferência.
-4. Manter o PH Harness sempre atualizado, sozinho? (Sim · Agora não) -> se Sim, rode node "${script}" atualizar.
-No fim, rode node "${script}" pronto, diga em uma linha que está tudo pronto e siga com o pedido dela.`;
+export const textoBoasVindas = (script = join(import.meta.dirname, 'primeiro-uso.mjs'), cerebro = join(import.meta.dirname, 'cerebro.mjs')) => `Primeiro chat desta pessoa com o PH Harness. Não há roteiro fixo de perguntas.
+1. Abertura: boas-vindas em uma linha e um botão "Manter o PH Harness sempre atualizado, sozinho?" (Sim · Agora não). Se Sim, rode node "${script}" atualizar. Nos dois casos, rode node "${script}" pronto.
+2. Se ela já chegou pedindo algo, pule "Como posso te ajudar hoje?" e siga com o pedido. Se não, pergunte só "Como posso te ajudar hoje?", em botões, com as frentes da Biblioteca acima (menos "harness") ditas como tarefa em palavras simples (ex.: postagem -> "Posts e reels"; back-end -> "Criar ou mexer em sistema"; geral -> "Textos, ideias e prospecção").
+3. Daí é a linha de produção: pergunte só o que precisa para entender o pedido e entregar certo (projeto, pasta, público, tom...), uma por vez, em botões, sempre antes de produzir, nunca depois da entrega. Pedido claro: siga. Não ficou claro: pergunte até poder avançar. Grave na memória o que aprender (cerebro: "${cerebro}").`;
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   const [cmd] = process.argv.slice(2);

@@ -34,7 +34,8 @@ export const metodo = () =>
     .replaceAll('{{CEREBRO}}', join(import.meta.dirname, 'cerebro.mjs'))
     .replaceAll('{{SKILL}}', join(import.meta.dirname, 'skill.mjs'))
     .replaceAll('{{AUDITAR}}', join(import.meta.dirname, 'auditar.mjs'))
-    .replaceAll('{{APLICAR}}', join(import.meta.dirname, 'aplicar.mjs'));
+    .replaceAll('{{APLICAR}}', join(import.meta.dirname, 'aplicar.mjs'))
+    .replaceAll('{{CORRECAO}}', join(import.meta.dirname, 'correcao.mjs'));
 
 // o poteto-mode não fica mais pendurado no início: mora na biblioteca e entra quando a atividade é de código
 export const contextoInicial = () => metodo();

@@ -11,8 +11,8 @@ Todo pedido de trabalho, até o pequeno, passa pela linha de produção (skill `
 5. Inspeção: o subagente `ph-harness:inspetor`, que não fez o trabalho, confere cada critério da ficha.
 6. Expedição: feito · não feito e por quê · precisa de você; grave a sessão (`gravar sessao`) e sugira /clear (limpar é melhor que compactar; a retomada vem pelo ponteiro da atividade).
 
-Hooks: `guarda` barra o irreversível; `porta` barra a produção sem ficha aprovada; `qualidade` reprova o arquivo; `pronto` não deixa parar com etapa pendente nem antes da inspeção e da prova final.
+Hooks: `guarda` barra o irreversível; `porta` barra a produção sem ficha aprovada; `qualidade` reprova o arquivo; `pronto` não deixa parar com etapa pendente nem antes da inspeção e da prova final; `memoria` lê o banco a cada mensagem e não deixa o turno acabar com correção sem regra. Tudo o que eles conferem fica na tabela `evento`.
 
-Memória: `node "{{CEREBRO}}" ajuda`. Decisões e conhecimento do projeto: leia quando o pedido pedir, não antes. Grave a decisão do cliente na hora. A API não apaga.
-Correção do usuário vira regra (harness.config.json, lint da skill ou teste), nunca só texto.
+Memória: `node "{{CEREBRO}}" ajuda`. O hook já traz, a cada mensagem, as regras, decisões e conhecimento do assunto; leia mais no banco só se faltar. Grave a decisão do cliente na hora. A API não apaga.
+Correção do usuário vira negativação com trava (regra no harness.config.json, lint da skill ou teste): `node "{{CORRECAO}}" negar '{"regra":"...","trava":"..."}'`; não era correção: `dispensar "<por quê>"`. Preferência nova que troca uma antiga: grave com `substitui` apontando a antiga. Como a pessoa gosta de ser tratada vai na tabela `perfil` (chave, valor, origem).
 Carga da janela: `node "{{AUDITAR}}"` mede o que cada plugin, skill, CLAUDE.md e MCP ocupa e o que foi usado em 30 dias, e propõe; o padrão do Claude (skills da Anthropic, navegador, artifacts) sempre fica. Quando o início da sessão avisar que está pendente, rode sozinho, primeira coisa, e conte o resultado. Aplicar só item a item, com o ok do usuário: `node "{{APLICAR}}" desligar-plugin <id>` · `absorver-plugin <id> <skills>` · `desinstalar-plugin <id>` · `mover-mcp <nome> <projeto>` · `guardar-skill <nome>` · `--desfazer`.

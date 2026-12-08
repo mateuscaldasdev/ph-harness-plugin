@@ -114,6 +114,52 @@ insert into frente (id, descricao) values
   ('harness', 'o próprio cérebro')
 on conflict (id) do nothing;
 
+-- Memória 2.0, 1ª entrega: preferência com tipo e alcance, negativação com trava, perfil e eventos.
+-- Aditiva e idempotente: nada se apaga. Igual ao que banco-local.mjs faz no arquivo do PC.
+
+-- preferência: faça ou nunca; alcance geral (frente e projeto nulos), por frente ou por projeto
+alter table preferencia add column if not exists tipo text not null default 'faca';
+alter table preferencia add column if not exists projeto_id text references projeto(id);
+alter table preferencia add column if not exists trava text;          -- o que garante a negativação: lint:x · guarda:x · teste:arquivo
+alter table preferencia add column if not exists substitui int references preferencia(id);
+alter table preferencia add column if not exists ativa boolean not null default true;
+do $$ begin
+  alter table preferencia add constraint preferencia_tipo check (tipo in ('faca', 'nunca'));
+exception when duplicate_object then null; end $$;
+
+-- preferências antigas que começam por nunca/não viram negativação (ainda sem trava)
+update preferencia set tipo = 'nunca'
+ where tipo = 'faca' and regra ~* '^\s*(\d{2}/\d{2}\s*·\s*)?(nunca|não|nao|jamais)([^[:alnum:]_]|$)'
+   and regra !~* '^\s*(\d{2}/\d{2}\s*·\s*)?(não|nao)\s+(existe|existem|há|ha|é|e|tem)([^[:alnum:]_]|$)';
+
+-- lição vira negativação: o erro é a regra, a trava continua a trava
+insert into preferencia (regra, origem, tipo, frente_id, trava)
+select 'Nunca: ' || l.erro, 'licao#' || l.id, 'nunca', l.frente_id, l.trava
+  from licao l
+on conflict (origem) do nothing;
+
+-- perfil: como falar com esta pessoa (aprendido com o uso, nunca perguntado em roteiro)
+create table if not exists perfil (
+  chave text primary key,
+  valor text not null,
+  origem text not null,
+  atualizado_em timestamptz not null default now()
+);
+
+-- evento: tudo o que é conferido ou barrado, para medir e observar
+create table if not exists evento (
+  id bigserial primary key,
+  quando timestamptz not null default now(),
+  sessao text,
+  projeto_id text,
+  atividade_id text,
+  tipo text not null,          -- trava · lint · prova · etapa · inspecao · correcao · comportamento
+  nome text not null,
+  passou boolean,
+  detalhe jsonb not null default '{}'
+);
+create index if not exists evento_quando on evento (quando);
+
 grant select, insert, update on all tables in schema public to harness_web;
 grant usage on all sequences in schema public to harness_web;
 notify pgrst, 'reload schema';
