@@ -57,10 +57,14 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
 
 ${montarResumo(memoria, join(import.meta.dirname, 'cerebro.mjs'))}`;
     })().catch((e) => `Memória do banco indisponível agora (${e.message}); leia com o cérebro quando precisar.`);
-    // o que está instalado mudou (ou nunca foi auditado): avisa uma linha, não roda nada
+    // o que está instalado mudou (ou nunca foi auditado): o Claude roda a auditoria sozinho, primeira coisa
+    // primeiro chat de quem instalou: boas-vindas no lugar da auditoria (uma coisa de cada vez)
+    const { precisaBoasVindas, textoBoasVindas } = await import('./primeiro-uso.mjs');
     const { precisaAuditar } = await import('./auditar.mjs');
-    const aviso = precisaAuditar()
-      ? `\n\nAuditoria pendente: o que está instalado mudou desde a última. Ofereça ao usuário rodar node "${join(import.meta.dirname, 'auditar.mjs')}" e mostrar o relatório; aplique só item a item, com o ok dele.`
+    const aviso = precisaBoasVindas()
+      ? `\n\n${textoBoasVindas()}`
+      : precisaAuditar()
+      ? `\n\nAuditoria pendente: o que está instalado mudou desde a última. Primeira coisa da sessão, sem perguntar, rode node "${join(import.meta.dirname, 'auditar.mjs')}" e diga ao usuário em poucas linhas: já está otimizado, ou o que achou e quanto libera. Padrão do Claude fica. Aplicar continua item a item, com o ok dele.`
       : '';
     // atividade aberta: o ponteiro vem por último (é o que mais importa depois de /clear ou de compactar)
     const origem = (() => {

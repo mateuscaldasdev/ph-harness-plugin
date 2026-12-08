@@ -67,9 +67,13 @@ export const inventario = (casa = homedir(), projeto = process.env.CLAUDE_PROJEC
     for (const i of itensDaPasta(dir)) itens.push({ origem, ...i });
   }
   for (const conta of pastas(join(casa, '.claude', 'skills', 'synced'))) {
+    // o manifesto diz de onde veio cada skill: "anthropic-*" é padrão do Claude, o resto a pessoa instalou
+    const fontes = new Map((lerJson(join(casa, '.claude', 'skills', 'synced', conta, 'manifest.json')).skills ?? []).map((s) => [s.name, s.source ?? '']));
     for (const d of pastas(join(casa, '.claude', 'skills', 'synced', conta))) {
       const arq = join(casa, '.claude', 'skills', 'synced', conta, d, 'SKILL.md');
-      if (existsSync(arq)) itens.push({ origem: 'conta', tipo: 'skill', ...custoDe(arq, d) });
+      if (!existsSync(arq)) continue;
+      const item = custoDe(arq, d);
+      itens.push({ origem: 'conta', tipo: 'skill', ...item, padrao: String(fontes.get(item.nome) ?? '').startsWith('anthropic') });
     }
   }
   const contexto = [
@@ -89,7 +93,9 @@ export const inventario = (casa = homedir(), projeto = process.env.CLAUDE_PROJEC
     for (const [servidor, medida] of cargaMcp(readFileSync(hist, 'utf8').split('\n'))) {
       const item = itens.find((i) => i.tipo === 'mcp' && normalizarMcp(i.nome) === servidor);
       if (item) Object.assign(item, medida);
-      else itens.push({ origem: servidor.startsWith('claude_ai_') ? 'conector' : 'app', tipo: 'mcp', nome: servidor, ...medida });
+      // conector (claude_ai_*) a pessoa liga; o resto vem com o app do Claude (navegador, artifacts, IDE): padrão
+      else if (servidor.startsWith('claude_ai_')) itens.push({ origem: 'conector', tipo: 'mcp', nome: servidor, ...medida });
+      else itens.push({ origem: 'app', tipo: 'mcp', nome: servidor, ...medida, padrao: true });
     }
   }
   return itens;
@@ -194,7 +200,13 @@ const DEPENDENCIAS = {};
 const LIMITE_CONTEXTO = 4000;
 
 // uma proposta por grupo: plugin inteiro, skill avulsa, skill da conta, arquivo de contexto, MCP
-export const propor = (itens, uso, projeto = process.env.CLAUDE_PROJECT_DIR || process.cwd()) => {
+// o que o usuário mandou manter: ~/.ph-harness/manter.json, lista de nomes (fica fora do plugin, sobrevive à atualização)
+export const listaManter = (casa = homedir()) => {
+  const lista = lerJson(join(casa, '.ph-harness', 'manter.json'));
+  return new Set(Array.isArray(lista) ? lista.map((n) => String(n).toLowerCase()) : []);
+};
+
+export const propor = (itens, uso, projeto = process.env.CLAUDE_PROJECT_DIR || process.cwd(), manter = new Set()) => {
   const aqui = slugProjeto(projeto).toLowerCase();
   const grupos = new Map();
   for (const i of itens) {
@@ -206,9 +218,12 @@ export const propor = (itens, uso, projeto = process.env.CLAUDE_PROJECT_DIR || p
   for (const [chave, lista] of grupos) {
     const caracteres = lista.reduce((s, i) => s + i.caracteres, 0);
     const usos = lista.reduce((s, i) => s + i.usos, 0);
-    const base = { chave, origem: lista[0].origem, nome: lista[0].plugin ?? lista[0].nome, caracteres, tokens: tokens(caracteres), usos, itens: lista.length };
+    const base = { chave, origem: lista[0].origem, nome: lista[0].plugin ?? lista[0].nome, caracteres, tokens: tokens(caracteres), usos, itens: lista.length, padrao: lista.every((i) => i.padrao) };
     let acao, motivo;
-    if (base.origem === 'plugin' && prefixoPlugin(base.nome) === PROPRIO) [acao, motivo] = ['manter', 'é este plugin'];
+    // padrão do Claude não se desliga: tirar é tirar capacidade do harness
+    if (base.padrao) [acao, motivo] = ['manter', 'padrão do Claude'];
+    else if (manter.has(String(base.nome).toLowerCase())) [acao, motivo] = ['manter', 'você pediu para manter (~/.ph-harness/manter.json)'];
+    else if (base.origem === 'plugin' && prefixoPlugin(base.nome) === PROPRIO) [acao, motivo] = ['manter', 'é este plugin'];
     else if (base.origem === 'plugin' && DEPENDENCIAS[prefixoPlugin(base.nome)]) [acao, motivo] = ['manter', DEPENDENCIAS[prefixoPlugin(base.nome)]];
     else if (base.origem === 'plugin') {
       const usados = lista.filter((i) => i.usos > 0).map((i) => i.nome);
@@ -242,7 +257,10 @@ export const relatorio = (propostas, dias, anterior = null) => {
   const total = propostas.reduce((s, p) => s + p.tokens, 0);
   const economia = propostas.filter((p) => p.acao !== 'manter').reduce((s, p) => s + p.tokens, 0);
   const linhas = [`## Auditoria da carga (uso nos últimos ${dias} dias)`, `Carga fixa estimada: ~${total} tokens por chat · liberável: ~${economia}`, ...(anterior?.total != null ? [`Antes (auditoria de ${String(anterior.em).slice(0, 10)}): ~${anterior.total} tokens · diferença: ${total - anterior.total >= 0 ? '+' : ''}${total - anterior.total}`] : []), '', '| Item | Origem | Tokens | Usos | Proposta | Por quê |', '|---|---|---|---|---|---|'];
-  for (const p of propostas) linhas.push(`| ${p.nome}${p.itens > 1 ? ` (${p.itens})` : ''} | ${p.origem} | ${p.tokens} | ${p.usos} | ${p.acao} | ${p.motivo} |`);
+  const padrao = propostas.filter((p) => p.padrao);
+  for (const p of propostas.filter((x) => !x.padrao)) linhas.push(`| ${p.nome}${p.itens > 1 ? ` (${p.itens})` : ''} | ${p.origem} | ${p.tokens} | ${p.usos} | ${p.acao} | ${p.motivo} |`);
+  if (padrao.length) linhas.push(`| padrão do Claude (${padrao.length}): ${padrao.map((p) => p.nome).join(', ')} | app/conta | ${padrao.reduce((s, p) => s + p.tokens, 0)} | - | manter | vem com o Claude; tirar é tirar capacidade do harness |`);
+  linhas.push('', economia ? 'Dá para otimizar: veja as propostas acima.' : 'Já está otimizado: nada a desligar.');
   linhas.push('', 'Nada foi mudado. Aplicar um item (só com o ok do usuário): `node aplicar.mjs desligar-plugin <id>` · `absorver-plugin <id> <skills usadas...>` (guarda na biblioteca e desliga) · `desinstalar-plugin <id>` · `guardar-skill <nome>`. Desfazer: `node aplicar.mjs --desfazer`.');
   return linhas.join('\n');
 };
@@ -269,7 +287,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   const dias = Number(argv[argv.indexOf('--dias') + 1]) || 30;
   const casa = homedir();
   const itens = inventario(casa);
-  const propostas = propor(itens, usoRecente(casa, dias));
+  const propostas = propor(itens, usoRecente(casa, dias), undefined, listaManter(casa));
   const anterior = lerJson(ARQ_AUDITORIA(casa));
   console.log(argv.includes('--json') ? JSON.stringify(propostas, null, 2) : relatorio(propostas, dias, anterior));
   if (!argv.includes('--nao-marcar')) marcarAuditado(casa, itens, propostas);

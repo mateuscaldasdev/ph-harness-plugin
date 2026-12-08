@@ -1,12 +1,15 @@
 {
   "name": "ph-harness",
-  "owner": { "name": "Mateus Caldas" },
-  "description": "PH Harness: linha de produção para o Claude Code.",
+  "owner": {
+    "name": "Mateus Caldas"
+  },
+  "description": "PH Harness: rota invertida, hooks e memória num banco seu.",
   "plugins": [
     {
       "name": "ph-harness",
-      "source": "./plugin",
-      "description": "Entrevista, ficha aprovada, etapas com prova, inspeção e memória num banco no seu PC."
+      "source": "./",
+      "description": "Linha de produção para o Claude Code: entrevista, ficha aprovada, etapas com prova, inspeção e memória num banco no seu PC.",
+      "version": "0.13.0"
     }
   ]
 }
