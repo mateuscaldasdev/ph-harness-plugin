@@ -1,0 +1,40 @@
+{
+  "guarda": {
+    "bash": [
+      { "regra": "push-main", "padrao": "git\\s+push\\b.*\\b(main|master)\\b", "motivo": "push na main/master só com o ok do usuário" },
+      { "regra": "push-force", "padrao": "git\\s+push\\b.*(--force|\\s-f\\b)", "motivo": "push forçado apaga histórico de outros" },
+      { "regra": "descartar-trabalho", "padrao": "git\\s+(reset\\s+--hard|clean\\s+-[a-z]*f|checkout\\s+--\\s|restore\\s+\\.)", "motivo": "descarta trabalho não commitado, sem volta" },
+      { "regra": "apagar-raiz", "padrao": "rm\\s+-[a-z]*r[a-z]*f?\\s+(/|~|\\$HOME|[A-Za-z]:)", "motivo": "apagar fora do repositório" },
+      { "regra": "sql-destrutivo", "padrao": "\\b(DROP\\s+(TABLE|DATABASE|SCHEMA)|TRUNCATE)\\b", "motivo": "apaga dados; migration é sempre aditiva" },
+      { "regra": "executar-da-rede", "padrao": "(curl|wget)[^|]*\\|\\s*(ba|z)?sh", "motivo": "executar script baixado da internet" }
+    ],
+    "segredos": "(^|[\\\\/\\s\"'])(\\.env(\\.[\\w-]+)?|\\.secrets|\\.ssh|id_rsa|id_ed25519|[\\w-]+\\.pem)([\\\\/\\s\"']|$)",
+    "segredosPermitidos": "\\.env\\.example"
+  },
+  "qualidade": {
+    "extensoesCodigo": [".ts", ".tsx", ".js", ".mjs", ".cjs", ".py", ".svelte", ".vue"],
+    "maxLinhasArquivo": 300,
+    "maxLinhasTeste": 500,
+    "proibidos": [
+      { "regra": "pendencia-no-codigo", "padrao": "\\b(TODO|FIXME|HACK|XXX)\\b", "motivo": "pendência vai para a atividade, não para o código" },
+      { "regra": "silenciar-checagem", "padrao": "(@ts-ignore|@ts-nocheck|eslint-disable|#\\s*type:\\s*ignore|noqa)", "motivo": "corrija a causa, não cale a checagem" },
+      { "regra": "any", "padrao": "(:\\s*any\\b|as\\s+any\\b|<any>)", "motivo": "tipo any esconde o erro; modele o tipo", "so": [".ts", ".tsx"] },
+      { "regra": "log-solto", "padrao": "\\bconsole\\.(log|debug)\\(", "motivo": "log de depuração fica fora do código entregue", "excetoTeste": true }
+    ],
+    "texto": {
+      "pastas": ["entregas"],
+      "proibidos": [
+        { "regra": "travessao", "padrao": "—", "motivo": "travessão é marca de texto de IA" },
+        { "regra": "caractere-invisivel", "padrao": "[​‌‍⁠﻿]", "motivo": "caractere invisível (marca d'água)" }
+      ]
+    }
+  },
+  "pronto": {
+    "arquivo": ".harness/atividade.json",
+    "maxTentativas": 5
+  },
+  "linha": {
+    "ativa": true,
+    "voltasPorEtapa": 3
+  }
+}

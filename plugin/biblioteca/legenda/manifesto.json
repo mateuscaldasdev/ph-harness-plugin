@@ -1,0 +1,15 @@
+{
+  "recebe": ["o que o post ou o vídeo diz (roteiro ou texto dos slides)", "para quem é e a ação desejada"],
+  "entrega": {
+    "o_que": "legenda pronta para colar (só o texto)",
+    "formato": "md",
+    "arquivo": "legenda.md"
+  },
+  "prova": [
+    { "nome": "legenda no formato do Instagram", "cmd": "node \"{{SKILL}}/legenda.mjs\" \"{{ENTREGA}}\"" },
+    { "nome": "legenda sem cara de máquina", "cmd": "node \"{{PLUGIN}}/humano.mjs\" \"{{ENTREGA}}\"" }
+  ],
+  "lints": [
+    { "regra": "travessao", "padrao": "—", "motivo": "travessão denuncia texto de máquina; troque por vírgula, ponto ou dois-pontos" }
+  ]
+}

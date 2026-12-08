@@ -1,0 +1,14 @@
+{
+  "recebe": ["o texto a revisar, ou o assunto e para quem é"],
+  "entrega": {
+    "o_que": "texto revisado, pronto para usar",
+    "formato": "md",
+    "arquivo": "texto.md"
+  },
+  "prova": [
+    { "nome": "texto sem cara de máquina", "cmd": "node \"{{PLUGIN}}/humano.mjs\" \"{{ENTREGA}}\"" }
+  ],
+  "lints": [
+    { "regra": "travessao", "padrao": "—", "motivo": "travessão denuncia texto de máquina; troque por vírgula, ponto ou dois-pontos" }
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "recebe": ["tema do vídeo", "quem fala e para quem", "duração (padrão 30 a 45 s)"],
+  "entrega": {
+    "o_que": "roteiro do reel",
+    "formato": "md",
+    "arquivo": "roteiro.md",
+    "secoes": ["Ganchos", "Fala", "Texto na tela", "Cenas"]
+  },
+  "prova": [
+    { "nome": "roteiro no formato e no tempo", "cmd": "node \"{{SKILL}}/roteiro.mjs\" \"{{ENTREGA}}\"" },
+    { "nome": "fala sem cara de máquina", "cmd": "node \"{{PLUGIN}}/humano.mjs\" \"{{ENTREGA}}\" --secao Fala" }
+  ],
+  "lints": [
+    { "regra": "travessao", "padrao": "—", "motivo": "travessão denuncia texto de máquina; troque por vírgula, ponto ou dois-pontos" }
+  ]
+}

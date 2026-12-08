@@ -1,0 +1,31 @@
+# Banco do PH Harness: Postgres + API HTTP (PostgREST). Quem sobe é o instalar-banco.mjs,
+# que gera o .env ao lado (senhas e segredo do token) e aplica o esquema.
+name: ph-harness
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: harness
+      POSTGRES_DB: harness
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - dados:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U harness -d harness"]
+      interval: 2s
+      retries: 30
+  api:
+    image: postgrest/postgrest:v12.2.3
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGRST_DB_URI: postgres://authenticator:${AUTH_PASSWORD}@db:5432/harness
+      PGRST_DB_SCHEMAS: public
+      PGRST_JWT_SECRET: ${JWT_SECRET}
+    ports:
+      - "${BIND:-127.0.0.1}:${PORTA:-3010}:3000"
+volumes:
+  dados:
