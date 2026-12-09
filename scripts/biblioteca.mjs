@@ -3,6 +3,9 @@
 import { execSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
+import * as plug from './plugue.mjs';
+
+const { conferirPlugue } = plug;
 
 const TEXTO = /\.(md|txt|json|ya?ml|py|mjs|cjs|js|jsx|ts|tsx|mts|cts|rb|go|sh|ps1|toml|csv|html|css|svg)$/i;
 const MAX_ARQUIVO = 200_000;
@@ -55,16 +58,23 @@ export const lerPastaSkill = (pasta, { origem, frente = null, licenca = null } =
   if (!fm.name || !fm.description) throw new Error(`${pasta}: SKILL.md sem name ou description`);
   const arqManifesto = join(pasta, 'manifesto.json');
   const manifesto = existsSync(arqManifesto) ? validarManifesto(JSON.parse(readFileSync(arqManifesto, 'utf8')), arqManifesto) : {};
+  // plugue.md: gatilhos próprios desta skill no jeito PH Harness (opcional; mesmo formato Gatilho → ação)
+  const arqPlugue = join(pasta, 'plugue.md');
+  const plugue = existsSync(arqPlugue) ? readFileSync(arqPlugue, 'utf8') : null;
+  if (plugue) {
+    const erros = conferirPlugue(plugue);
+    if (erros.length) throw new Error(`${arqPlugue}: ${erros.join('; ')}`);
+  }
   const arquivos = {};
   const ignorados = [];
   for (const rel of listar(pasta)) {
-    if (rel === 'SKILL.md' || rel === 'manifesto.json') continue;
+    if (rel === 'SKILL.md' || rel === 'manifesto.json' || rel === 'plugue.md') continue;
     const p = join(pasta, rel);
     if (TEXTO.test(rel) && statSync(p).size <= MAX_ARQUIVO) arquivos[rel] = readFileSync(p, 'utf8');
     else ignorados.push(rel);
   }
   const lic = licenca ?? (existsSync(join(pasta, 'LICENSE')) ? readFileSync(join(pasta, 'LICENSE'), 'utf8').split('\n')[0].trim() : null);
-  return { linha: { nome: fm.name, descricao: fm.description, frente_id: frente, corpo, arquivos, origem: origem ?? pasta, licenca: lic, ...manifesto }, ignorados };
+  return { linha: { nome: fm.name, descricao: fm.description, frente_id: frente, corpo, arquivos, origem: origem ?? pasta, licenca: lic, ...(plugue ? { plugue } : {}), ...manifesto }, ignorados };
 };
 
 const CONFERIR = join(import.meta.dirname, 'conferir.mjs').replaceAll('\\', '/');
@@ -185,7 +195,7 @@ export const ORIGEM_PLUGIN = 'plugin ph-harness';
 export const semearBiblioteca = async (chamar, pasta = join(import.meta.dirname, '..', 'biblioteca')) => {
   if (!existsSync(pasta)) return [];
   const novas = [];
-  const existentes = new Map((await chamar('ler', 'skill', { filtro: 'select=nome,origem,corpo,arquivos,pronto,lints,recebe,entrega,descricao,frente_id' })).map((s) => [s.nome, s]));
+  const existentes = new Map((await chamar('ler', 'skill', { filtro: 'select=nome,origem,corpo,arquivos,pronto,lints,recebe,entrega,descricao,frente_id,plugue' })).map((s) => [s.nome, s]));
   for (const d of readdirSync(pasta, { withFileTypes: true }).filter((x) => x.isDirectory() && existsSync(join(pasta, x.name, 'SKILL.md')))) {
     const { linha } = lerPastaSkill(join(pasta, d.name), { origem: ORIGEM_PLUGIN, frente: null });
     linha.frente_id = frontmatter(linha.corpo).frente || null;
@@ -193,11 +203,14 @@ export const semearBiblioteca = async (chamar, pasta = join(import.meta.dirname,
     if (atual && atual.origem !== ORIGEM_PLUGIN) continue;
     // o Postgres devolve o jsonb com as chaves em outra ordem: compara com as chaves ordenadas
     const estavel = (v) => JSON.stringify(v ?? null, (_, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1))) : x));
-    const igual = atual && ['corpo', 'arquivos', 'pronto', 'lints', 'recebe', 'entrega', 'descricao', 'frente_id'].every((k) => estavel(atual[k]) === estavel(linha[k]));
+    const igual = atual && ['corpo', 'arquivos', 'pronto', 'lints', 'recebe', 'entrega', 'descricao', 'frente_id', 'plugue'].every((k) => estavel(atual[k]) === estavel(linha[k]));
     if (igual) continue;
     await chamar('juntar', 'skill', { filtro: 'on_conflict=nome', dados: { ...linha, atualizado_em: new Date().toISOString() } });
     novas.push(linha.nome);
   }
+  // skill nova na Biblioteca entra no skill graph: fica pendente até ser avaliada
+  const nunca = novas.filter((n) => !existentes.has(n));
+  if (nunca.length) plug.marcarPendentes(nunca);
   return novas;
 };
 
@@ -208,6 +221,54 @@ export const linhaDoManifesto = (s) => {
   const arq = s.entrega.arquivo ? ` → ${s.entrega.arquivo}` : '';
   const provas = (s.pronto ?? []).map((p) => p.nome).join(', ') || 'nenhuma';
   return `- ${s.nome}: recebe ${(s.recebe ?? []).join('; ') || 'nada'} ⇒ entrega ${ent}${arq} · prova: ${provas}`;
+};
+
+// candidatas de cada skill a avaliar, com o roteiro para decidir (a IA decide; a harness só sugere)
+export const plugar = async (nomes, chamar) => {
+  const todas = await chamar('ler', 'skill', { filtro: 'select=nome,descricao,frente_id,recebe,entrega' });
+  const ligacoes = await plug.ligacoesDeSkill(chamar);
+  const ligadas = new Set(ligacoes.map((l) => `${l.de}|${l.tipo}|${l.para}`));
+  const parecencas = await plug.parecencasDasSkills(todas, chamar);
+  const linhas = [
+    `Skill graph: ${nomes.length} skill(s) a avaliar. Siga a skill cérebro (passo 2): leia a descrição e o manifesto de cada uma, decida e grave com \`cerebro ligar\`; sem par: \`cerebro plugar <nome> --sozinha "<por quê>"\`. O turno não acaba com skill pendente.`,
+  ];
+  for (const nome of nomes) {
+    const alvo = todas.find((x) => x.nome === nome);
+    if (!alvo) continue;
+    const viz = plug.vizinhanca(nome, ligacoes);
+    const ja = [viz.antes.length && `recebe de ${viz.antes.join(', ')}`, viz.depois.length && `alimenta ${viz.depois.join(', ')}`, viz.semelhantes.length && `parecida com ${viz.semelhantes.join(', ')}`, viz.junto.length && `junto com ${viz.junto.join(', ')}`].filter(Boolean);
+    const mesmaFrente = todas.filter((x) => x.nome !== nome && x.frente_id && x.frente_id === alvo.frente_id).map((x) => x.nome);
+    linhas.push('', `## ${nome} (${alvo.frente_id ?? 'geral'}): recebe ${(alvo.recebe ?? []).join('; ') || 'nada'} ⇒ entrega ${alvo.entrega?.o_que ?? '?'}`);
+    if (ja.length) linhas.push(`já ligada: ${ja.join(' · ')}`);
+    const cand = plug.candidatas(alvo, todas, { ligadas, parecencas });
+    linhas.push(...(cand.length ? cand.map((c) => `- candidata: {"de":"${c.de}","para":"${c.para}","tipo":"${c.tipo}","peso":${c.nota}} · ${c.porque}`) : ['- nenhuma candidata pela harness: confira a frente e o catálogo']));
+    if (mesmaFrente.length) linhas.push(`mesma frente (confira também): ${mesmaFrente.join(', ')}`);
+  }
+  return linhas.join('\n');
+};
+
+// o bloco Gatilho → ação da skill na etapa, com a busca já feita e a vizinhança no grafo
+export const plugueDaSkill = async (skill, chamar, { pedido = '', sentido = true } = {}) => {
+  const todas = await chamar('ler', 'skill', { filtro: 'select=nome,recebe,entrega' });
+  const ligacoes = await plug.ligacoesDeSkill(chamar).catch(() => []);
+  let memoria = '';
+  try {
+    const { memoriaDoAssunto, termos } = await import('./busca.mjs');
+    const { lerMapa, projetosDaPasta } = await import('./memoria.mjs');
+    const { config, raiz } = await import('../hooks/lib.mjs');
+    const projetos = projetosDaPasta(raiz(), { ...(await lerMapa()), ...config().projetos });
+    const assunto = `${skill.nome.replace(/[-_]/g, ' ')} ${String(skill.descricao ?? '').split(/(?<=\.)\s/)[0]} ${pedido}`;
+    const ajustes = config().memoria ?? {};
+    ({ texto: memoria } = await memoriaDoAssunto({ buscados: termos(assunto) }, projetos, chamar, { gerais: true, sentido, cobertura: ajustes.cobertura ?? 0.3, titulo: `Memória do assunto (buscada para ${skill.nome})` }));
+  } catch {
+    memoria = '';
+  }
+  return plug.bloco(skill, {
+    viz: plug.vizinhanca(skill.nome, ligacoes),
+    memoria,
+    feitos: await plug.feitosCom(skill.nome, chamar),
+    porNome: new Map(todas.map((x) => [x.nome, x])),
+  });
 };
 
 const opcao = (args, nome) => {
@@ -227,12 +288,15 @@ export const comando = async (acao, args, chamar) => {
     const pastas = args.filter((a, i) => !a.startsWith('--') && !args[i - 1]?.startsWith('--'));
     if (!pastas.length) throw new Error('uso: cerebro absorver <pasta-com-SKILL.md>... [--frente <id>] [--origem <texto>] [--licenca <texto>]');
     const saida = [];
+    const nomes = [];
     for (const pasta of pastas) {
       const { linha, ignorados } = lerPastaSkill(pasta, { frente: opcao(args, '--frente') ?? null, origem: opcao(args, '--origem'), licenca: opcao(args, '--licenca') ?? null });
       await chamar('juntar', 'skill', { filtro: 'on_conflict=nome', dados: { ...linha, atualizado_em: new Date().toISOString() } });
-      saida.push(`guardada: ${linha.nome} (${Object.keys(linha.arquivos).length} arquivos${ignorados.length ? `; fora: ${ignorados.join(', ')}` : ''})`);
+      saida.push(`guardada: ${linha.nome} (${Object.keys(linha.arquivos).length} arquivos${ignorados.length ? `; fora: ${ignorados.join(', ')}` : ''}${linha.plugue ? '; com plugue próprio' : ''})`);
+      nomes.push(linha.nome);
     }
-    return saida.join('\n');
+    plug.marcarPendentes(nomes);
+    return [...saida, '', await plugar(nomes, chamar)].join('\n');
   }
   if (acao === 'skill') {
     const [nome] = args;
@@ -255,7 +319,53 @@ export const comando = async (acao, args, chamar) => {
     if (injetada.puladas.length) extra += ` Prova pulada nesta máquina: ${injetada.puladas.join(', ')}.`;
     const ent = descreverEntrega(injetada.entrega);
     await chamar('atualizar', 'skill', { filtro: `nome=eq.${encodeURIComponent(nome)}`, dados: { usos: (skill.usos ?? 0) + 1 } }).catch(() => null);
-    return `${injetada.texto}\n\n${ent ? `Entrega desta skill: ${ent}.\n` : ''}(${extra})`;
+    const sai = existsSync(arqAtividade) ? JSON.parse(readFileSync(arqAtividade, 'utf8')).ficha?.sai ?? '' : '';
+    const plugado = await plugueDaSkill(skill, chamar, { pedido: sai });
+    return `${injetada.texto}\n\n${plugado}\n\n${ent ? `Entrega desta skill: ${ent}.\n` : ''}(${extra})`;
+  }
+  if (acao === 'plugar') {
+    // --pendentes: as que faltam avaliar (absorvidas agora ou sem nenhuma ligação de skill)
+    if (args.includes('--pendentes') || !args.length) {
+      const todas = await chamar('ler', 'skill', { filtro: 'select=nome' });
+      const nomes = [...new Set([...plug.lerPendentes().nomes, ...plug.semLigacao(todas, await plug.ligacoesDeSkill(chamar))])];
+      return nomes.length ? plugar(nomes, chamar) : 'skill graph em dia: toda skill da Biblioteca está avaliada.';
+    }
+    const i = args.indexOf('--sozinha');
+    if (i >= 0) {
+      const [nomeSkill] = args;
+      const motivo = args[i + 1];
+      if (!motivo) throw new Error('uso: cerebro plugar <nome> --sozinha "<por que não liga a nenhuma>"');
+      const { ligar } = await import('./grafo.mjs');
+      await ligar([{ de: plug.noDaSkill(nomeSkill), para: plug.noDaSkill(nomeSkill), tipo: 'sozinha', motivo }], { chamar, origem: 'plugar' });
+      return `${nomeSkill}: avaliada, sem par na Biblioteca (${motivo})`;
+    }
+    return plugar(args.filter((a) => !a.startsWith('--')), chamar);
+  }
+  if (acao === 'cadeia') {
+    const alvo = args.join(' ').trim();
+    if (!alvo) throw new Error('uso: cerebro cadeia <skill | frente | "pedido">');
+    const skills = await chamar('ler', 'skill', { filtro: 'select=nome,descricao,frente_id,recebe,entrega' });
+    const ligacoes = await plug.ligacoesDeSkill(chamar);
+    const cab = 'Cadeia de skills (a entrega de uma é o que a próxima recebe; "ou" é alternativa da mesma etapa, "junto" vale na mesma etapa). Cada linha vira uma etapa da ficha, com "skill": "<nome>".';
+    const daFrente = skills.filter((x) => x.frente_id === alvo);
+    if (daFrente.length) {
+      const cadeias = plug.cadeiasDaFrente(daFrente, ligacoes);
+      if (!cadeias.length) return `frente ${alvo}: nenhuma ligação "alimenta" ainda (rode cerebro plugar --pendentes)`;
+      return [cab, ...cadeias.map((c, i) => `\nCadeia ${i + 1}:\n${plug.formatarCadeia(c, skills)}`)].join('\n');
+    }
+    const ancora = skills.find((x) => x.nome === alvo) ?? plug.skillDoPedido(alvo, skills);
+    if (!ancora) return 'nenhuma skill da Biblioteca casa com o pedido (veja: cerebro catalogo)';
+    return `${cab}\nPonto de partida: ${ancora.nome}\n${plug.formatarCadeia(plug.cadeiaDe(ancora.nome, ligacoes), skills)}`;
+  }
+  if (acao === 'plugue') {
+    // gatilhos próprios de uma skill (do usuário: fica no banco dele)
+    const [nomeSkill, arq] = args;
+    if (!nomeSkill || !arq || !existsSync(arq)) throw new Error('uso: cerebro plugue <nome> <arquivo.md com **Gatilho → ação**>');
+    const texto = readFileSync(arq, 'utf8');
+    const erros = conferirPlugue(texto);
+    if (erros.length) throw new Error(erros.join('; '));
+    const mudou = await chamar('atualizar', 'skill', { filtro: `nome=eq.${encodeURIComponent(nomeSkill)}`, dados: { plugue: texto, atualizado_em: new Date().toISOString() } });
+    return mudou?.length ? `plugue de ${nomeSkill} gravado` : `não está na biblioteca: ${nomeSkill}`;
   }
   if (acao === 'manifesto') {
     if (args[0] === 'aplicar') {

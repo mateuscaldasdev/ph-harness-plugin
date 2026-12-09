@@ -46,6 +46,14 @@ create table if not exists perfil (chave text primary key, valor text not null, 
 create table if not exists evento (id integer primary key autoincrement, quando text not null default ${AGORA}, sessao text, projeto_id text,
   atividade_id text, tipo text not null, nome text not null, passou integer, detalhe text not null default '{}');
 create index if not exists evento_quando on evento (quando);
+create table if not exists pedaco (id integer primary key autoincrement, chave text not null unique, origem text not null, projeto_id text,
+  ordem integer not null, texto text not null, hash text not null, ativo integer not null default 1, criado_em text not null default ${AGORA});
+create table if not exists ligacao (id integer primary key autoincrement, chave text not null unique, de text not null, para text not null,
+  tipo text not null, peso real not null default 1, origem text, criado_em text not null default ${AGORA});
+create index if not exists ligacao_de on ligacao (de);
+create index if not exists ligacao_para on ligacao (para);
+create table if not exists vetor (chave text primary key, modelo text not null, hash text not null, dados text not null,
+  atualizado_em text not null default ${AGORA});
 `;
 
 // Memória 2.0 (igual a db/migrations/0007_memoria2.sql): colunas novas na preferência, só acrescenta
@@ -55,6 +63,8 @@ const COLUNAS_NOVAS = [
   ['preferencia', 'trava', 'text'],
   ['preferencia', 'substitui', 'integer references preferencia(id)'],
   ['preferencia', 'ativa', 'integer not null default 1'],
+  // skill graph (0009): gatilhos próprios da skill
+  ['skill', 'plugue', 'text'],
 ];
 const migrar = (db) => {
   const novas = COLUNAS_NOVAS.filter(([t, c]) => !colunas(db, t).includes(c));
@@ -69,8 +79,8 @@ const migrar = (db) => {
 
 // colunas guardadas como texto JSON (jsonb no servidor) e como 0/1 (boolean no servidor)
 const JSON_COL = { projeto: ['resumo'], atividade: ['pronto'], sessao: ['resumo'], skill: ['arquivos', 'pronto', 'lints', 'recebe', 'entrega'], evento: ['detalhe'] };
-const BOOL_COL = { verificacao: ['passou'], evento: ['passou'], preferencia: ['ativa'] };
-const CHAVE = { skill: 'nome', perfil: 'chave' };
+const BOOL_COL = { verificacao: ['passou'], evento: ['passou'], preferencia: ['ativa'], pedaco: ['ativo'] };
+const CHAVE = { skill: 'nome', perfil: 'chave', pedaco: 'chave', ligacao: 'chave', vetor: 'chave' };
 
 export const caminhoDoBanco = (ambiente = process.env) => ambiente.HARNESS_DB || join(homedir(), '.ph-harness', 'cerebro.db');
 
@@ -165,7 +175,7 @@ export const traduzirFiltro = (db, tabela, filtro = '') => {
   return { onde: onde.length ? ` where ${onde.join(' and ')}` : '', valores, select, ordem, limite, conflito };
 };
 
-const TABELAS = ['frente', 'projeto', 'decisao', 'preferencia', 'atividade', 'verificacao', 'licao', 'sessao', 'conhecimento', 'skill', 'perfil', 'evento'];
+const TABELAS = ['frente', 'projeto', 'decisao', 'preferencia', 'atividade', 'verificacao', 'licao', 'sessao', 'conhecimento', 'skill', 'perfil', 'evento', 'pedaco', 'ligacao', 'vetor'];
 
 export const chamarLocal = (acao, tabela, { filtro = '', dados, arquivo } = {}) => {
   if (!TABELAS.includes(tabela)) throw new Error(`tabela desconhecida: ${tabela}`);

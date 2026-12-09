@@ -113,6 +113,15 @@ export const usar = async (nomes, comando, { protetor = windows, arq = arquivo()
   });
 };
 
+// Só para os scripts do próprio plugin (ex.: a busca por sentido chama a Voyage): abre um valor em memória,
+// sem imprimir nem gravar. O Claude nunca chama isto (a guarda barra importar o cofre por comando).
+export const abrirValor = async (nome, { protetor = windows, arq = arquivo() } = {}) => {
+  const dados = ler(arq)[nome];
+  if (!dados) return null;
+  const aberto = await protetor.abrir({ [nome]: dados.blob }).catch(() => ({}));
+  return typeof aberto[nome] === 'string' && aberto[nome] ? aberto[nome] : null;
+};
+
 // linha para o início do chat: só os nomes
 export const resumo = (arq = arquivo()) => {
   const nomes = listar(arq).map((c) => c.nome);

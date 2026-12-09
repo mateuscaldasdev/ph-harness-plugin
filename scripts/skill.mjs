@@ -36,7 +36,8 @@ export const metodo = () =>
     .replaceAll('{{AUDITAR}}', join(import.meta.dirname, 'auditar.mjs'))
     .replaceAll('{{APLICAR}}', join(import.meta.dirname, 'aplicar.mjs'))
     .replaceAll('{{CORRECAO}}', join(import.meta.dirname, 'correcao.mjs'))
-    .replaceAll('{{COFRE}}', join(import.meta.dirname, 'cofre.mjs'));
+    .replaceAll('{{COFRE}}', join(import.meta.dirname, 'cofre.mjs'))
+    .replaceAll('{{SCRIPTS}}', import.meta.dirname);
 
 // o poteto-mode não fica mais pendurado no início: mora na biblioteca e entra quando a atividade é de código
 export const contextoInicial = () => metodo();
@@ -55,7 +56,14 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
       let projetos = projetosDaPasta(raiz(), { ...(await lerMapa()), ...config().projetos });
       if (!projetos.length) projetos = [await ligarPasta(raiz())].filter(Boolean);
       const [memoria, biblioteca] = await Promise.all([lerMemoria(projetos), comando('catalogo', [], chamar).catch((e) => `Biblioteca indisponível (${e.message}).`)]);
-      return `${biblioteca}
+      // skill graph: skill da Biblioteca sem ligação (absorvida antes do skill graph ou nunca avaliada)
+      const plug = await import('./plugue.mjs');
+      const soltas = await Promise.all([chamar('ler', 'skill', { filtro: 'select=nome' }), plug.ligacoesDeSkill(chamar)]).then(([sk, li]) => plug.semLigacao(sk, li)).catch(() => []);
+      const grafo = soltas.length
+        ? `
+Skill graph: ${soltas.length} skill(s) da Biblioteca sem ligação (${soltas.slice(0, 6).join(', ')}${soltas.length > 6 ? ', …' : ''}). Quando der, sem perguntar: node "${join(import.meta.dirname, 'cerebro.mjs')}" plugar --pendentes e siga a skill cérebro (ph-harness:cerebro).`
+        : '';
+      return `${biblioteca}${grafo}
 
 ${montarResumo(memoria, join(import.meta.dirname, 'cerebro.mjs'))}`;
     })().catch((e) => `Memória do banco indisponível agora (${e.message}); leia com o cérebro quando precisar.`);
@@ -77,11 +85,17 @@ ${montarResumo(memoria, join(import.meta.dirname, 'cerebro.mjs'))}`;
       }
     })();
     const { lerAtividade, ponteiro } = await import('./ponteiro.mjs');
-    const { raiz } = await import('../hooks/lib.mjs');
+    const { emAtividade, raiz } = await import('../hooks/lib.mjs');
     const atual = ponteiro(lerAtividade(raiz()), origem);
+    // projeto com linha de produção: o CLAUDE.md aponta para o banco (bloco entre marcas, refeito sozinho)
+    if (emAtividade()) await import('./claude-md.mjs').then((m) => m.apontar(raiz())).catch(() => null);
     // cofre: só os nomes do que está guardado; o valor nunca entra no contexto
     const cofre = await import('./cofre.mjs').then((m) => m.resumo()).catch(() => '');
-    process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: `${contextoInicial()}\n\n${memoria}${cofre ? `\n\n${cofre}` : ''}${aviso}${atual ? `\n\n${atual}` : ''}` } }));
+    // busca por sentido: oferecida uma vez só, depois das boas-vindas (uma coisa de cada vez)
+    const oferta = precisaBoasVindas()
+      ? ''
+      : await Promise.all([import('./sentido.mjs'), import('./cerebro.mjs')]).then(([s, c]) => s.oferta(c.chamar)).catch(() => '');
+    process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: `${contextoInicial()}\n\n${memoria}${cofre ? `\n\n${cofre}` : ''}${aviso}${oferta ? `\n\n${oferta}` : ''}${atual ? `\n\n${atual}` : ''}` } }));
   } else if (arg) {
     const caminho = acharSkill(arg);
     if (!caminho) {

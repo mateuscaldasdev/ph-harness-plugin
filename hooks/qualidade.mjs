@@ -36,5 +36,11 @@ if (q.texto.pastas.some((p) => caminho.startsWith(`${p}/`))) {
   if (existsSync(arqAtividade)) falhas.push(...avaliarLints(texto, JSON.parse(readFileSync(arqAtividade, 'utf8')).lints ?? []));
 }
 
+// skill procedural (procedimento: true): todo passo com gatilho → ação
+if (/(^|\/)SKILL\.md$/.test(caminho)) {
+  const { conferirProcedimento, ehProcedural } = await import('../scripts/procedimento.mjs');
+  if (ehProcedural(texto)) falhas.push(...conferirProcedimento(texto));
+}
+
 await registrar({ tipo: 'lint', nome: caminho, passou: !falhas.length, sessao, detalhe: { falhas } });
 if (falhas.length) bloquear('qualidade', `${caminho}\n- ${falhas.join('\n- ')}`, 'corrija a causa no arquivo; não cale a regra.');

@@ -6,12 +6,14 @@
       { "regra": "descartar-trabalho", "padrao": "git\\s+(reset\\s+--hard|clean\\s+-[a-z]*f|checkout\\s+--\\s|restore\\s+\\.)", "motivo": "descarta trabalho não commitado, sem volta" },
       { "regra": "apagar-raiz", "padrao": "rm\\s+-[a-z]*r[a-z]*f?\\s+(/|~|\\$HOME|[A-Za-z]:)", "motivo": "apagar fora do repositório" },
       { "regra": "sql-destrutivo", "padrao": "\\b(DROP\\s+(TABLE|DATABASE|SCHEMA)|TRUNCATE)\\b", "motivo": "apaga dados; migration é sempre aditiva" },
-      { "regra": "cofre-vazar", "padrao": "cofre(\\.mjs)?[\"']?\\s+usar\\b.*\\s--\\s.*(printenv|\\benv\\b|\\bset\\b|env:|>|Out-File|Set-Content|Add-Content|\\btee\\b|writeFile|appendFile)", "motivo": "o comando com credencial do cofre despejaria o ambiente ou gravaria o valor em arquivo" },
-      { "regra": "cofre-por-dentro", "padrao": "(cofre-windows|windows\\.abrir|import\\s*\\(?[^;]*cofre\\.mjs|require\\([^)]*cofre)", "motivo": "abriria o cofre por dentro e mostraria o valor; use node cofre.mjs usar NOME -- <comando>" },
+      { "regra": "cofre-vazar", "padrao": "cofre(\\.mjs)?[\"']?\\s+usar\\b.*\\s--\\s.*(printenv|\\benv\\b|\\bset\\b|env:|(?<![=-])>{1,2}(?![=&])|Out-File|Set-Content|Add-Content|\\btee\\b|writeFile|appendFile)", "motivo": "o comando com credencial do cofre despejaria o ambiente ou gravaria o valor em arquivo" },
+      { "regra": "cofre-por-dentro", "padrao": "(cofre-windows|windows\\.abrir|import\\s*\\(\\s*[\"'`][^\"'`]*cofre\\.mjs|\\bfrom\\s+[\"'][^\"']*cofre\\.mjs|require\\([^)]*cofre)", "motivo": "abriria o cofre por dentro e mostraria o valor; use node cofre.mjs usar NOME -- <comando>" },
       { "regra": "executar-da-rede", "padrao": "(curl|wget)[^|]*\\|\\s*(ba|z)?sh", "motivo": "executar script baixado da internet" }
     ],
     "segredos": "(^|[\\\\/\\s\"'])(\\.env(\\.[\\w-]+)?|\\.secrets|\\.ssh|id_rsa|id_ed25519|[\\w-]+\\.pem|\\.ph-harness[\\\\/](cofre|env)[\\w.*-]*|\\.ph-harness[\\\\/]?[^\\s\"']*[*?\\[]|[*?]?\\??ofre[*?.][^\\s\"']*|\\.ph-harness[\\\\/]?(?=[\\s\"']|$)|cofre\\.(js[\\w*]*|[*?\\[][^\\s\"']*)|\\[[^\\]]*\\]ofre[^\\s\"']*)(?![\\w-])",
-    "segredosPermitidos": "\\.env\\.example"
+    "segredosPermitidos": "\\.env\\.example",
+    "credenciaisLivres": ["HARNESS_API_TOKEN"],
+    "perguntaMax": 200
   },
   "qualidade": {
     "extensoesCodigo": [".ts", ".tsx", ".js", ".mjs", ".cjs", ".py", ".svelte", ".vue"],
@@ -41,7 +43,12 @@
   },
   "memoria": {
     "correcao": ["n[aã]o (era|é|e) (isso|assim)","(voc[eê]|tu) errou","(est[aá]|t[aá]) errado","j[aá] (te )?(falei|disse|pedi|expliquei)","eu (j[aá] )?(te )?(disse|falei|pedi) (que|pra|para|isso)","(para|pare) de (fazer|usar|colocar|inventar|perguntar|mudar|mexer)","n[aã]o fa[cç]a (mais )?isso","nunca mais (fa[cç]a|use|coloque|mude|mexa|invente|pergunte)","de novo (isso|esse|essa)","(t[aá]|est[aá]) me confundindo","n[aã]o (é|e) o que eu (pedi|quero|falei)"],
+    "preferencia": ["(eu )?prefiro","(eu )?gosto (mais )?(de|do|da|dos|das|que|quando)","(eu )?(quero|queria) que (voc[eê] )?(sempre|nunca)","daqui (pra|para) (frente|diante)","a partir de agora","de agora em diante","toda vez que","sempre que (voc[eê]|for|tiver|precisar)","o padr[aã]o (é|e|vai ser|tem que ser)","(isso|essa|isto|esta) (é|e) uma prefer[eê]ncia"],
     "maxBloqueios": 3,
+    "notaMinima": 0,
+    "cobertura": 0.3,
+    "coberturaArquivo": 0.25,
+    "sentido": { "limite": 4, "margem": 0.06, "piso": 0.3 },
     "prazoMs": 6000
   }
 }

@@ -22,7 +22,7 @@ export const carregarEnv = (ambiente = process.env, arquivo = ambiente.HARNESS_E
 };
 carregarEnv();
 
-export const TABELAS = ['frente', 'projeto', 'decisao', 'preferencia', 'atividade', 'verificacao', 'licao', 'sessao', 'conhecimento', 'skill', 'perfil', 'evento'];
+export const TABELAS = ['frente', 'projeto', 'decisao', 'preferencia', 'atividade', 'verificacao', 'licao', 'sessao', 'conhecimento', 'skill', 'perfil', 'evento', 'pedaco', 'ligacao', 'vetor'];
 
 const AJUDA = `uso:
   cerebro ping
@@ -34,6 +34,13 @@ const AJUDA = `uso:
   cerebro absorver <pasta>... [--frente <id>] [--origem <texto>]   guarda skill(s) na biblioteca
   cerebro manifesto [nome...] [--faltando]  o que cada skill recebe, entrega e como prova
   cerebro manifesto aplicar <pasta>         grava os manifestos <nome>.json no banco
+  cerebro plugar [nome...|--pendentes]      skill graph: candidatas a ligação (semelhante, alimenta, junto-com) para avaliar
+  cerebro plugar <nome> --sozinha "<por quê>"   avaliada, sem par na Biblioteca
+  cerebro cadeia <skill | frente | "pedido">   skills em ordem pelas ligações (as etapas da ficha)
+  cerebro plugue <nome> <arquivo.md>        gatilhos próprios da skill (formato Gatilho → ação)
+  cerebro buscar "<assunto>" [--arquivo <caminho>]   o que o banco tem do assunto (recepção, etapa)
+  cerebro pedacos <arquivo> [--projeto <id>]   quebra o arquivo em pedaços no banco (o mesmo texto não duplica)
+  cerebro ligar '[{"de":"pedaco:40","para":"conceito:banner","tipo":"cita"}]'   liga nós do grafo
   cerebro projeto <id> <repositorio> ["nome"]   liga o repositório git (nome do remoto origin) ao projeto
 banco: por padrão um arquivo no PC (~/.ph-harness/cerebro.db). Banco num servidor seu (Docker):
   node "${join(import.meta.dirname, 'instalar-banco.mjs')}" --servidor --url https://...
@@ -124,6 +131,8 @@ export const registrarAtividade = async (atividade, falhas = [], ambiente = proc
     evidencia: falhou(nome)?.slice(0, 2000) ?? 'passou',
   }));
   if (linhas.length) await chamar('gravar', 'verificacao', { ambiente, dados: linhas });
+  // etapa feita: a entrega fica ligada à skill e à atividade no grafo
+  await (await import('./grafo.mjs')).ligarEntregas(atividade, pasta, { chamar: (a, t, o = {}) => chamar(a, t, { ...o, ambiente }) }).catch(() => null);
   return true;
 };
 
@@ -138,7 +147,7 @@ const principal = async ([acao, tabela, ...resto]) => {
     const { acao: a, tabela: t, filtro, dados } = JSON.parse(tabela);
     return JSON.stringify(await chamar(a, t, { filtro, dados }));
   }
-  if (['catalogo', 'skill', 'absorver', 'manifesto'].includes(acao)) {
+  if (['catalogo', 'skill', 'absorver', 'manifesto', 'plugar', 'cadeia', 'plugue'].includes(acao)) {
     const { comando } = await import('./biblioteca.mjs');
     return comando(acao, [tabela, ...resto].filter((x) => x !== undefined), chamar);
   }
@@ -149,6 +158,36 @@ const principal = async ([acao, tabela, ...resto]) => {
     const mudou = await chamar('atualizar', 'projeto', { filtro: `id=eq.${tabela}`, dados: { repositorio, ...(nome ? { nome } : {}) } });
     const linhas = mudou?.length ? mudou : await chamar('gravar', 'projeto', { dados: { id: tabela, repositorio, nome: nome ?? tabela } });
     return JSON.stringify(linhas);
+  }
+  if (acao === 'buscar') {
+    // a busca da recepção e de cada etapa: tudo o que vale para o assunto, gerais incluídas, sem cortar o já visto
+    const args = [tabela, ...resto].filter((x) => x !== undefined);
+    const i = args.indexOf('--arquivo');
+    const arquivo = i >= 0 ? args.splice(i, 2)[1] : null;
+    const { memoriaDoAssunto, termos, termosDoCaminho } = await import('./busca.mjs');
+    const { lerMapa, projetosDaPasta } = await import('./memoria.mjs');
+    const { config, raiz } = await import('../hooks/lib.mjs');
+    const projetos = projetosDaPasta(raiz(), { ...(await lerMapa()), ...config().projetos });
+    const buscados = [...new Set([...termos(args.join(' ')), ...(arquivo ? termosDoCaminho(arquivo) : [])])];
+    const { texto } = await memoriaDoAssunto({ buscados, arquivo }, projetos, chamar, { gerais: true, titulo: 'Memória do assunto (cerebro buscar)' });
+    // skill citada pelo nome: o que já foi entregue com ela (grafo da entrega)
+    const citadas = (await chamar('ler', 'skill', { filtro: 'select=nome' })).map((s) => s.nome).filter((n) => args.join(' ').toLowerCase().split(/[^\w.-]+/).includes(n.toLowerCase()));
+    const { feitosCom } = await import('./plugue.mjs');
+    const feitos = (await Promise.all(citadas.map(async (n) => ({ n, lista: await feitosCom(n, chamar) })))).filter((x) => x.lista.length);
+    const extra = feitos.map((x) => `Já feito com ${x.n}: ${x.lista.slice(0, 5).join(' · ')}`).join('\n');
+    return [texto, extra].filter(Boolean).join('\n\n') || 'nada no banco para este assunto';
+  }
+  if (acao === 'pedacos') {
+    const args = [tabela, ...resto].filter((x) => x !== undefined);
+    const i = args.indexOf('--projeto');
+    const projeto = i >= 0 ? args.splice(i, 2)[1] : null;
+    const { pedacos } = await import('./grafo.mjs');
+    const lista = await pedacos(args[0], { projeto, chamar });
+    return [`${lista.length} pedaços guardados. Ligue cada um aos conceitos de que fala (cerebro ligar):`, ...lista.map((p) => `- pedaco:${p.id} (${p.ordem}) ${p.inicio}`)].join('\n');
+  }
+  if (acao === 'ligar') {
+    const { ligar } = await import('./grafo.mjs');
+    return `${(await ligar(JSON.parse(tabela), { chamar })).length} ligações gravadas`;
   }
   if (acao === 'registrar') return String(await registrarAtividade(JSON.parse(readFileSync(tabela, 'utf8'))));
   const [a, b] = resto;

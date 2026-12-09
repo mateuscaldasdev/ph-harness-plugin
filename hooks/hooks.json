@@ -12,7 +12,7 @@
     ],
     "PreToolUse": [
       {
-        "matcher": "Bash|PowerShell|Read|Edit|Write|MultiEdit|Grep|Glob",
+        "matcher": "Bash|PowerShell|Read|Edit|Write|MultiEdit|Grep|Glob|AskUserQuestion",
         "hooks": [
           {
             "type": "command",
@@ -37,6 +37,15 @@
           {
             "type": "command",
             "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/qualidade.mjs\""
+          }
+        ]
+      },
+      {
+        "matcher": "Read|Edit|Write|MultiEdit|NotebookEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/memoria.mjs\" arquivo"
           }
         ]
       }

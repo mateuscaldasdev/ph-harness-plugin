@@ -17,6 +17,30 @@ if (casa(guarda.segredos, alvo) && !casa(guarda.segredosPermitidos, alvo)) {
   await barrar('segredo', `${ferramenta} tocaria um arquivo de segredo.`, 'use o segredo pelo ambiente; nunca leia nem escreva o arquivo.');
 }
 
+// pergunta de botão é curta: a explicação vem antes, no texto, em tópicos
+if (ferramenta === 'AskUserQuestion') {
+  const maximo = guarda.perguntaMax ?? 200;
+  const longa = (args.questions ?? []).find((q) => String(q.question ?? '').length > maximo);
+  if (longa) await barrar('pergunta-longa', `a pergunta tem ${String(longa.question).length} caracteres (máximo ${maximo}).`, 'explique antes, no texto, em tópicos; a pergunta fica curta (com base nisso: A, B ou C?).');
+}
+
+// credencial: a colada no chat não sai em ferramenta nenhuma; comando só a usa pelo cofre
+{
+  const { carregaVazada, escritaNoComando, lidaForaDoCofre } = await import('../scripts/credencial.mjs');
+  const { lerSessao } = await import('../scripts/sessao-memoria.mjs');
+  const tudo = JSON.stringify(args);
+  const vazadas = sessao ? lerSessao(sessao).vazadas : [];
+  const usarCofre = 'guarde no cofre (janelinha) e use com: node cofre.mjs usar NOME -- <comando>';
+  if (carregaVazada(tudo, vazadas)) await barrar('credencial-colada', 'a credencial colada no chat iria para uma ferramenta.', `não use esse valor: o usuário revoga e cria outra; ${usarCofre}`);
+  if (ferramenta === 'Bash' || ferramenta === 'PowerShell') {
+    const livres = guarda.credenciaisLivres ?? [];
+    const escrita = escritaNoComando(args.command, livres);
+    if (escrita) await barrar('credencial-no-comando', `${escrita} com o valor escrito no comando ficaria no histórico.`, usarCofre);
+    const lida = lidaForaDoCofre(args.command, livres);
+    if (lida) await barrar('credencial-fora-do-cofre', `o comando lê ${lida} fora do cofre.`, usarCofre);
+  }
+}
+
 // Caminho que passa pela pasta do cofre: é ela, está dentro dela ou está acima dela (ex.: a pasta do usuário).
 // Não é lista de grafias: cada caminho é expandido (~, $HOME, ${env:USERPROFILE}, %USERPROFILE%, /c/) e comparado.
 const pastaCofre = resolve(dirname(process.env.HARNESS_COFRE || join(homedir(), '.ph-harness', 'cofre.json')));

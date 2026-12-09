@@ -105,6 +105,8 @@ create table if not exists skill (
 -- banco instalado antes do manifesto
 alter table skill add column if not exists recebe jsonb not null default '[]';
 alter table skill add column if not exists entrega jsonb not null default '{}';
+-- skill graph: gatilhos próprios da skill (formato Gatilho → ação)
+alter table skill add column if not exists plugue text;
 
 insert into frente (id, descricao) values
   ('back-end', 'APIs, banco, serviços'),
@@ -159,6 +161,38 @@ create table if not exists evento (
   detalhe jsonb not null default '{}'
 );
 create index if not exists evento_quando on evento (quando);
+
+-- grafo: pedaços de arquivo, ligações entre registros e o sentido em números (vetor)
+create table if not exists pedaco (
+  id bigserial primary key,
+  chave text not null unique,      -- origem#ordem
+  origem text not null,            -- caminho do arquivo
+  projeto_id text references projeto(id),
+  ordem int not null,
+  texto text not null,
+  hash text not null,
+  ativo boolean not null default true,
+  criado_em timestamptz not null default now()
+);
+create table if not exists ligacao (
+  id bigserial primary key,
+  chave text not null unique,      -- de|tipo|para
+  de text not null,                -- preferencia:12 · pedaco:4 · arquivo:src/app · conceito:dashboard
+  para text not null,
+  tipo text not null,              -- cita · nasceu-em · substitui · fala-de
+  peso real not null default 1,
+  origem text,
+  criado_em timestamptz not null default now()
+);
+create index if not exists ligacao_de on ligacao (de);
+create index if not exists ligacao_para on ligacao (para);
+create table if not exists vetor (
+  chave text primary key,          -- preferencia:12 · pedaco:4
+  modelo text not null,
+  hash text not null,              -- do texto vetorizado: mudou o texto, vetoriza de novo
+  dados text not null,             -- float32 em base64
+  atualizado_em timestamptz not null default now()
+);
 
 grant select, insert, update on all tables in schema public to harness_web;
 grant usage on all sequences in schema public to harness_web;
