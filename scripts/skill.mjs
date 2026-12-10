@@ -27,75 +27,75 @@ export const acharSkill = (nome, pastas = raizes()) => {
   return achados.sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs)[0] ?? null;
 };
 
-// O método do harness vai no contexto de início, com os caminhos absolutos dos scripts do plugin
-// (o Bash do agente não conhece CLAUDE_PLUGIN_ROOT).
-export const metodo = () =>
-  readFileSync(join(import.meta.dirname, '..', 'metodo.md'), 'utf8')
-    .replaceAll('{{CEREBRO}}', join(import.meta.dirname, 'cerebro.mjs'))
-    .replaceAll('{{SKILL}}', join(import.meta.dirname, 'skill.mjs'))
-    .replaceAll('{{AUDITAR}}', join(import.meta.dirname, 'auditar.mjs'))
-    .replaceAll('{{APLICAR}}', join(import.meta.dirname, 'aplicar.mjs'))
-    .replaceAll('{{CORRECAO}}', join(import.meta.dirname, 'correcao.mjs'))
-    .replaceAll('{{COFRE}}', join(import.meta.dirname, 'cofre.mjs'))
-    .replaceAll('{{SCRIPTS}}', import.meta.dirname);
-
-// o poteto-mode não fica mais pendurado no início: mora na biblioteca e entra quando a atividade é de código
-export const contextoInicial = () => metodo();
+// Largada (SessionStart): curta de propósito. Quem é o harness, a ordem de invocar a skill cérebro em todo
+// pedido, as negativações, os avisos que só o início dá, o ponteiro da passagem e a linha da atividade.
+// Método, preferências, planos, cofre, auditoria e Biblioteca vêm pela cérebro, sob demanda.
+export const largada = ({ negativacoes = '', avisos = [], passagem = '', atividade = '' } = {}) =>
+  [
+    'PH Harness: cérebro de trabalho em todo projeto (software, texto, campanha), em português do Brasil, com memória num banco. Com o cliente, palavras simples.',
+    'Todo pedido de trabalho, até o pequeno: ANTES de agir, invoque a skill `ph-harness:cerebro` (ferramenta Skill). Ela diz o passo da linha de produção e qual referência abrir; método, memória, preferências, planos, cofre e Biblioteca vêm por ela.',
+    `<cerebro> = node "${join(import.meta.dirname, 'cerebro.mjs')}" (os outros scripts do plugin estão na mesma pasta).`,
+    negativacoes,
+    avisos.filter(Boolean).join('\n'),
+    passagem,
+    atividade,
+  ]
+    .filter(Boolean)
+    .join('\n\n');
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   const [arg] = process.argv.slice(2);
   if (arg === '--inicio') {
-    // memória do banco: se a rede falhar, a sessão começa só com o método e avisa
-    const memoria = await (async () => {
+    const { precisaBoasVindas, textoBoasVindas } = await import('./primeiro-uso.mjs');
+    const boasVindas = precisaBoasVindas();
+    // banco: negativações e os avisos que só o início dá; se a rede falhar, a sessão começa sem eles e avisa
+    const banco = await (async () => {
       const { config, raiz } = await import('../hooks/lib.mjs');
-      const { ligarPasta, lerMapa, lerMemoria, montarResumo, projetosDaPasta } = await import('./memoria.mjs');
+      const { ligarPasta, lerMapa, lerNegativacoes, projetosDaPasta } = await import('./memoria.mjs');
       const { chamar } = await import('./cerebro.mjs');
       const { comando, semearBiblioteca } = await import('./biblioteca.mjs');
-      // as skills que vêm com o plugin entram (ou se atualizam) no banco antes do catálogo
+      // as skills que vêm com o plugin entram (ou se atualizam) no banco
       await semearBiblioteca(chamar);
       let projetos = projetosDaPasta(raiz(), { ...(await lerMapa()), ...config().projetos });
       if (!projetos.length) projetos = [await ligarPasta(raiz())].filter(Boolean);
-      const [memoria, biblioteca] = await Promise.all([lerMemoria(projetos), comando('catalogo', [], chamar).catch((e) => `Biblioteca indisponível (${e.message}).`)]);
       // skill graph: skill da Biblioteca sem ligação (absorvida antes do skill graph ou nunca avaliada)
       const plug = await import('./plugue.mjs');
       const soltas = await Promise.all([chamar('ler', 'skill', { filtro: 'select=nome' }), plug.ligacoesDeSkill(chamar)]).then(([sk, li]) => plug.semLigacao(sk, li)).catch(() => []);
       const grafo = soltas.length
-        ? `
-Skill graph: ${soltas.length} skill(s) da Biblioteca sem ligação (${soltas.slice(0, 6).join(', ')}${soltas.length > 6 ? ', …' : ''}). Quando der, sem perguntar: node "${join(import.meta.dirname, 'cerebro.mjs')}" plugar --pendentes e siga a skill cérebro (ph-harness:cerebro).`
+        ? `Skill graph: ${soltas.length} skill(s) da Biblioteca sem ligação (${soltas.slice(0, 6).join(', ')}${soltas.length > 6 ? ', …' : ''}). Quando der, sem perguntar: skill cérebro, grafo.md (plugar --pendentes).`
         : '';
-      return `${biblioteca}${grafo}
-
-${montarResumo(memoria, join(import.meta.dirname, 'cerebro.mjs'))}`;
-    })().catch((e) => `Memória do banco indisponível agora (${e.message}); leia com o cérebro quando precisar.`);
+      // uma coisa de cada vez: no primeiro chat, boas-vindas (com as frentes da Biblioteca) no lugar da revisão e da oferta
+      const [negativacoes, revisao, oferta, biblioteca] = await Promise.all([
+        lerNegativacoes(),
+        boasVindas ? '' : import('./revisao.mjs').then((m) => m.revisaoDoInicio(chamar, projetos, { limites: config().revisao })).catch(() => ''),
+        boasVindas ? '' : import('./sentido.mjs').then((s) => s.oferta(chamar)).catch(() => ''),
+        boasVindas ? comando('catalogo', [], chamar).catch(() => '') : '',
+      ]);
+      return { negativacoes, avisos: [grafo, revisao, oferta, biblioteca] };
+    })().catch((e) => ({ negativacoes: '', avisos: [`Memória do banco indisponível agora (${e.message}); leia pela skill cérebro quando precisar.`] }));
     // o que está instalado mudou (ou nunca foi auditado): o Claude roda a auditoria sozinho, primeira coisa
-    // primeiro chat de quem instalou: boas-vindas no lugar da auditoria (uma coisa de cada vez)
-    const { precisaBoasVindas, textoBoasVindas } = await import('./primeiro-uso.mjs');
     const { precisaAuditar } = await import('./auditar.mjs');
-    const aviso = precisaBoasVindas()
-      ? `\n\n${textoBoasVindas()}`
+    const aviso = boasVindas
+      ? textoBoasVindas()
       : precisaAuditar()
-      ? `\n\nAuditoria pendente: o que está instalado mudou desde a última. Primeira coisa da sessão, sem perguntar, rode node "${join(import.meta.dirname, 'auditar.mjs')}" e diga ao usuário em poucas linhas: já está otimizado, ou o que achou e quanto libera. Padrão do Claude fica. Aplicar continua item a item, com o ok dele.`
+      ? `Auditoria pendente (o instalado mudou): primeira coisa, sem perguntar, rode node "${join(import.meta.dirname, 'auditar.mjs')}" e conte em poucas linhas; aplicar só item a item, com o ok (skill cérebro, memoria.md).`
       : '';
-    // atividade aberta: o ponteiro vem por último (é o que mais importa depois de /clear ou de compactar)
-    const origem = (() => {
+    const doHook = (() => {
       try {
-        return process.stdin.isTTY ? 'startup' : (JSON.parse(readFileSync(0, 'utf8') || '{}').source ?? 'startup');
+        return process.stdin.isTTY ? {} : JSON.parse(readFileSync(0, 'utf8') || '{}');
       } catch {
-        return 'startup';
+        return {};
       }
     })();
+    const origem = doHook.source ?? 'startup';
     const { lerAtividade, ponteiro } = await import('./ponteiro.mjs');
-    const { emAtividade, raiz } = await import('../hooks/lib.mjs');
-    const atual = ponteiro(lerAtividade(raiz()), origem);
+    const { emAtividade, injetar, raiz } = await import('../hooks/lib.mjs');
+    // passagem do chat anterior: depois de /clear sempre; fora disso, uma vez só
+    const passagem = await import('./passagem.mjs').then((m) => m.retomar(raiz(), origem)).catch(() => '');
     // projeto com linha de produção: o CLAUDE.md aponta para o banco (bloco entre marcas, refeito sozinho)
     if (emAtividade()) await import('./claude-md.mjs').then((m) => m.apontar(raiz())).catch(() => null);
-    // cofre: só os nomes do que está guardado; o valor nunca entra no contexto
-    const cofre = await import('./cofre.mjs').then((m) => m.resumo()).catch(() => '');
-    // busca por sentido: oferecida uma vez só, depois das boas-vindas (uma coisa de cada vez)
-    const oferta = precisaBoasVindas()
-      ? ''
-      : await Promise.all([import('./sentido.mjs'), import('./cerebro.mjs')]).then(([s, c]) => s.oferta(c.chamar)).catch(() => '');
-    process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: `${contextoInicial()}\n\n${memoria}${cofre ? `\n\n${cofre}` : ''}${aviso}${oferta ? `\n\n${oferta}` : ''}${atual ? `\n\n${atual}` : ''}` } }));
+    const texto = largada({ negativacoes: banco.negativacoes, avisos: [...banco.avisos, aviso], passagem, atividade: ponteiro(lerAtividade(raiz()), origem) });
+    await injetar('SessionStart', texto, { hook: 'inicio', sessao: doHook.session_id ?? null });
   } else if (arg) {
     const caminho = acharSkill(arg);
     if (!caminho) {

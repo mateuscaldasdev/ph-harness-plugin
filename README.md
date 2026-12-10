@@ -63,7 +63,7 @@ que contenha ele) começa com as decisões, a última sessão e o índice do que
 
 ## Linha de produção
 
-Todo pedido de trabalho, até o pequeno, passa pela mesma linha (skill `linha`):
+Todo pedido de trabalho, até o pequeno, entra pela skill `cerebro` (a porta única; o início da sessão manda invocá-la) e passa pela mesma linha (detalhe em `skills/cerebro/linha.md`):
 
 ```
 1. RECEPÇÃO    lê o pedido, a memória e o código que ele toca

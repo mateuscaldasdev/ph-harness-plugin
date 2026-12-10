@@ -4,17 +4,25 @@ import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { bloquear, casa, config, entrada } from './lib.mjs';
 import { registrar } from '../scripts/evento.mjs';
 
-const { tool_name: ferramenta, tool_input: args = {}, session_id: sessao = null } = entrada();
+const { tool_name: ferramenta, tool_input: args = {}, session_id: sessao = null, transcript_path: historico = null } = entrada();
 const barrar = async (regra, motivo, como) => {
   await registrar({ tipo: 'trava', nome: regra, passou: false, sessao, detalhe: { ferramenta, motivo } });
   bloquear(regra, motivo, como);
 };
-const { guarda } = config();
+const { guarda, contexto: limites = {} } = config();
 
 const alvo = [args.command, args.file_path, args.path, args.pattern, args.glob].filter(Boolean).join(' ');
 
 if (casa(guarda.segredos, alvo) && !casa(guarda.segredosPermitidos, alvo)) {
   await barrar('segredo', `${ferramenta} tocaria um arquivo de segredo.`, 'use o segredo pelo ambiente; nunca leia nem escreva o arquivo.');
+}
+
+// arquivo grande inteiro enche o chat: ler o trecho ou buscar
+if (ferramenta === 'Read') {
+  const { leituraGrande } = await import('../scripts/contexto.mjs');
+  const maximo = limites.maxLinhasLeitura ?? 400;
+  const linhas = leituraGrande(args, maximo);
+  if (linhas) await barrar('leitura-grande', `${args.file_path} tem ${linhas} linhas (máximo ${maximo} lidas de uma vez).`, 'leia o trecho que importa (offset e limit) ou busque com Grep.');
 }
 
 // pergunta de botão é curta: a explicação vem antes, no texto, em tópicos
@@ -99,6 +107,19 @@ if ((ferramenta === 'Bash' || ferramenta === 'PowerShell') && args.command) {
 }
 
 if (ferramenta === 'Bash' || ferramenta === 'PowerShell') {
-  const regra = guarda.bash.find((r) => casa(r.padrao, args.command ?? ''));
-  if (regra) await barrar(regra.regra, regra.motivo, 'peça o ok do usuário no chat; ele executa ou libera.');
+  // todas as regras que o comando pega: liberar uma (push na main com ok) não libera outra (push forçado)
+  const pegas = guarda.bash.filter((r) => casa(r.padrao, args.command ?? ''));
+  // a que não se libera barra antes: o ok não é gasto num comando que vai ser barrado de qualquer jeito
+  const fixa = pegas.find((r) => !r.ok);
+  if (fixa) await barrar(fixa.regra, fixa.motivo, 'o usuário executa ele mesmo, se quiser.');
+  for (const regra of pegas) {
+    // liberável: o ok do usuário (última mensagem dele ou botão depois dela) libera uma vez
+    const { okDoUsuario, gastarOk } = await import('../scripts/ok.mjs');
+    const ok = historico ? okDoUsuario(historico, regra.ok) : null;
+    if (ok && gastarOk(regra.regra, ok.chave)) {
+      await registrar({ tipo: 'trava', nome: regra.regra, passou: true, sessao, detalhe: { ferramenta, liberado: 'ok do usuário', texto: ok.texto.slice(0, 200) } });
+      continue;
+    }
+    await barrar(regra.regra, `${regra.motivo}${ok ? ' (o ok da última mensagem já foi usado)' : ''}`, 'peça o ok do usuário no chat (ele escreve, por exemplo, "pode dar push na main") ou ele executa.');
+  }
 }

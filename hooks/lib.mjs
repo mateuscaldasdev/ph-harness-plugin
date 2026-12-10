@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { registrar } from '../scripts/evento.mjs';
 
 export const raiz = () => process.env.CLAUDE_PROJECT_DIR || process.cwd();
 
@@ -22,7 +23,17 @@ export const entrada = () => {
   return texto.trim() ? JSON.parse(texto) : {};
 };
 
-export const bloquear = (regra, motivo, como) => {
+// ponto único do que entra no contexto do modelo: escreve a saída do hook e registra na tabela evento
+// o tamanho estimado (caracteres/4). systemMessage vai só para o usuário: não conta.
+export const injetar = async (evento, texto, { hook, sessao = null, extra = {} } = {}) => {
+  if (texto) {
+    await registrar({ tipo: 'injecao', nome: hook ?? evento, passou: true, sessao, detalhe: { evento, caracteres: texto.length, tokens: Math.ceil(texto.length / 4) } });
+  }
+  const saida = texto ? { ...extra, hookSpecificOutput: { hookEventName: evento, additionalContext: texto } } : extra;
+  if (Object.keys(saida).length) process.stdout.write(JSON.stringify(saida));
+};
+
+export const bloquear =(regra, motivo, como) => {
   process.stderr.write(`TRAVOU [${regra}] ${motivo}${como ? `\nComo seguir: ${como}` : ''}\n`);
   process.exit(2);
 };

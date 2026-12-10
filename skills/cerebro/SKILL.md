@@ -1,65 +1,47 @@
 ---
 name: cerebro
-description: Use ao absorver uma skill na Biblioteca, ao montar as etapas de uma ficha (que skills, em que ordem) e ao injetar a skill de uma etapa. É o skill graph do PH Harness - cada skill faz uma coisa, as skills se ligam (uma alimenta a outra, parecidas, juntas) e cada uma chega na etapa com o bloco Gatilho → ação do nosso jeito de trabalhar.
+description: Use em TODO pedido de trabalho (código, texto, post, campanha, análise), até o pequeno, antes de agir. Porta única do PH Harness - diz o passo da linha de produção (recepção, entrevista, ficha, produção, inspeção, expedição) e qual referência abrir para memória, preferências, cofre, auditoria e skill graph.
 procedimento: true
 ---
 
-# Cérebro: o skill graph
+# Cérebro: a porta de todo pedido
 
-Tudo é skill, e cada skill responde por uma coisa só. As skills de terceiros ficam como estão: são o conteúdo técnico. O que é nosso fica por cima:
-- **ligações** no banco entre as skills: `alimenta` (o que A entrega é o que B recebe), `semelhante` (fazem a mesma coisa: uma é alternativa da outra), `junto-com` (valem na mesma etapa) e `sozinha` (avaliada, sem par, com motivo);
-- **plugue**: o bloco Gatilho → ação que a harness junta à skill na etapa (busca no banco já feita, cofre, gravar decisão e preferência, de quem recebe e para quem entrega, prova).
+Siga o passo da situação e abra só a referência que ele aponta, nesta pasta: `linha.md` (os seis passos em detalhe), `entrevista.md` (perguntar ao cliente), `grafo.md` (skills, cadeia, etapas), `memoria.md` (ler e gravar memória, cofre, auditoria, revisão, busca por sentido). `<cerebro>`, `<correcao>`, `<cofre>` são os scripts do plugin, na pasta que a largada mostra. Com o cliente: palavras simples, uma pergunta por vez, em botões.
 
-A harness faz a parte fixa: acha as candidatas, monta a cadeia e o bloco, liga a entrega e não deixa o turno acabar com skill fora do grafo. Você decide as ligações. `<cerebro>` é o script do plugin, com o caminho que o início da sessão mostra.
-
-## 1. Absorver
-Skill nova entra na Biblioteca com o manifesto (o que recebe, o que entrega, como prova). Sem manifesto não dá para ligar.
+## 1. Onde estou
 
 **Gatilho → ação**
-- Pediram para guardar uma skill (pasta com SKILL.md) → `node "<cerebro>" absorver <pasta> --frente <frente>`; a saída já traz as candidatas a ligação
-- A skill não tem manifesto.json → escreva o manifesto antes (recebe, entrega, prova) e absorva de novo: é ele que diz onde ela encaixa
-- A skill pede chave (CLOUDFLARE_API_TOKEN, X_API_KEY...) → nada a fazer agora: o plugue manda pelo cofre na hora do uso; nunca copie valor para a skill
-- A skill precisa de um gatilho que o padrão não cobre (ex.: buscar o tom do perfil antes do roteiro) → escreva `plugue.md` na pasta (bloco **Gatilho → ação**) ou, para skill já guardada, `node "<cerebro>" plugue <nome> <arquivo.md>`
+- A largada mostrou atividade aberta → abra `.harness/atividade.json` e siga do passo 4 na etapa indicada, sem refazer o feito
+- A largada trouxe passagem → abra o que ela aponta (arquivo, commit, `node "<cerebro>" ler decisao "id=eq.N"`) só quando o próximo passo pedir
+- Pedido novo de trabalho → passo 2
+- Conversa sem trabalho (pergunta, opinião) → responda direto, sem ficha
 
-## 2. Avaliar e ligar
-Para cada skill pendente, leia a descrição e o manifesto dela e das candidatas. A harness só sugere; quem decide é você.
-
-**Gatilho → ação**
-- Saída do absorver, ou hook "skill-sem-ligacao", ou início da sessão com skills sem ligação → `node "<cerebro>" plugar --pendentes`
-- Candidata `alimenta` A → B e a entrega de A serve mesmo de entrada de B → grave `{"de":"skill:A","para":"skill:B","tipo":"alimenta","peso":<0 a 1, quão direto é o encaixe>}`
-- Candidata `semelhante` e as duas fazem a mesma coisa (mesma entrega) → grave `semelhante` uma vez (vale nos dois sentidos); na cadeia uma é alternativa da outra
-- Uma é jeito de trabalhar que vale junto com outra (ex.: poteto-mode com skill de código, texto-humano com quem escreve) → grave `junto-com`
-- Candidata que só divide palavras (ex.: duas skills de Instagram que fazem coisas diferentes) → não ligue
-- Há skill da mesma frente que a harness não sugeriu e que encaixa → ligue também: a candidata é ponto de partida, não limite
-- Gravar → `node "<cerebro>" ligar '[{"de":"skill:A","para":"skill:B","tipo":"alimenta","peso":0.8}]'` (a skill sai da lista de pendentes)
-- Nenhuma ligação faz sentido → `node "<cerebro>" plugar <nome> --sozinha "<por quê>"`
-- Ligou algo errado → grave a certa; a errada sai pelo peso 0 (`"peso":0`), porque a API não apaga
-
-## 3. Montar a cadeia (decupagem)
-O pedido vira uma sequência de skills, cada uma responsável por uma coisa. A cadeia é a espinha das etapas da ficha.
+## 2. Recepção e entrevista
 
 **Gatilho → ação**
-- Vai montar as etapas da ficha → `node "<cerebro>" cadeia "<pedido em poucas palavras>"` (ou `cadeia <frente>` / `cadeia <skill>`)
-- A cadeia trouxe uma etapa que o pedido não pede (ex.: o cliente já tem o roteiro) → tire da ficha e diga em "fica de fora"; a entrada dela vira o que o cliente traz
-- Etapa com "ou: X" → escolha uma só (a do manifesto mais perto do pedido) e diga a escolha nas suposições
-- Etapa com "junto: X" → a mesma etapa injeta as duas skills
-- Nenhuma cadeia casa com o pedido → monte as etapas pelo `cerebro manifesto`; se faltar skill para uma parte, diga ao cliente (vira pergunta ou "fica de fora")
-- Cada etapa → `"skill": "<nome>"` no atividade.json, entrega num arquivo; a entrega de uma é a entrada da próxima
+- Pedido chegou → `node "<cerebro>" buscar "<pedido em poucas palavras>"` e leia o que ele cita; detalhe em `linha.md`, passo 1
+- Precisa das preferências gerais, do perfil, da última sessão ou dos planos começados → `node "<cerebro>" memoria`
+- Falta algo que, se errado, estraga a entrega → `entrevista.md`; o resto vira suposição na ficha
+- Cliente decidiu, preferiu ou corrigiu → grave na hora (`memoria.md`, "Gravar")
 
-## 4. Plugar na etapa (produção)
-A skill chega inteira e, depois dela, o bloco "Como trabalhar com esta skill no PH Harness".
+## 3. Ficha
 
 **Gatilho → ação**
-- Começa a etapa → `node "<cerebro>" skill <nome>`: traz a skill, a memória do assunto já buscada, o que já foi feito com ela e os gatilhos
-- Delegou ao `ph-harness:executor` → passe a saída inteira do `cerebro skill` (skill + bloco); ele cumpre o bloco
-- O bloco diz "precisa de NOME" → `cofre usar NOME -- <comando>`; nunca leia o valor
-- O bloco diz "vale junto com X" → injete X também na mesma etapa
-- O bloco diz que a próxima é Y → grave a entrega no formato que Y recebe
+- Pedido entendido → `linha.md`, passo 3: ficha em `.harness/atividade.json` e ok do cliente por botão (sem ok o hook `porta` não deixa escrever)
+- Vai montar as etapas → `node "<cerebro>" cadeia "<pedido>"`; detalhe em `grafo.md`, passo 3
 
-## 5. Entregar e ligar
-A entrega de cada etapa fica no grafo: o arquivo liga à skill (`feito-com`) e à atividade (`entrega-de`). A busca acha depois o que já foi feito com cada skill.
+## 4. Produção, inspeção e expedição
 
 **Gatilho → ação**
-- Etapa provada → marque `feito: true` com a nota; hook `pronto`: a harness liga a entrega à skill e à atividade
-- Vai começar algo que uma skill já fez antes → `node "<cerebro>" buscar "<skill> <assunto>"` traz "Já feito com <skill>": abra a entrega anterior como referência
-- Durante o trabalho apareceu um encaixe novo entre skills (a saída de uma serviu de entrada para outra) → grave a ligação na hora (passo 2)
+- Começa uma etapa → `node "<cerebro>" skill <nome>` (código: também `poteto-mode`); delegando, passe a saída inteira ao `ph-harness:executor`; detalhe em `linha.md`, passo 4
+- Precisa de credencial → `node "<cofre>" usar NOME -- <comando>` (`memoria.md`, "Cofre"); nunca leia nem peça o valor
+- Todas as etapas feitas → `ph-harness:inspetor`, depois a expedição (`linha.md`, passos 5 e 6)
+
+## 5. Avisos da largada e manutenção
+
+**Gatilho → ação**
+- Auditoria pendente → `memoria.md`, "Auditoria"
+- Revisão semanal da memória → `memoria.md`, "Revisão"
+- Oferta da busca por sentido → `memoria.md`, "Busca por sentido"
+- Skills sem ligação no skill graph, ou pediram para guardar uma skill → `grafo.md`, passos 1 e 2
+- Escolher skill da Biblioteca → `node "<cerebro>" catalogo [frente]`

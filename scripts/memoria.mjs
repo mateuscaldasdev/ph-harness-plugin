@@ -1,11 +1,11 @@
-// Resumo da memória do banco para o início da sessão: preferências gerais (sem frente),
-// índice do que se sabe do projeto, últimas decisões e a última sessão. O texto inteiro fica no banco.
+// Memória do banco por pasta: a largada leva só as negativações; o resumo (preferências gerais, perfil,
+// última sessão, planos começados, onde ler decisões) sai sob demanda pelo `cerebro memoria`.
 import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { chamar } from './cerebro.mjs';
-import { tipoDe } from './busca.mjs';
+import { marcarVistos, tipoDe, valendo } from './busca.mjs';
 
 const corta = (t, n = 160) => {
   const linha = String(t ?? '').split('\n').find((l) => l.trim()) ?? '';
@@ -53,16 +53,23 @@ export const projetosDaPasta = (dir, mapa = {}) => {
 };
 
 // por projeto, só a última sessão e onde ler o resto: decisões e conhecimento entram sob demanda
-const resumoDoProjeto = ({ projeto, sessao }, cerebro) => [
+// plano começado: entra enquanto não estiver feito nem arquivado (parado aparece marcado)
+export const textoDosPlanos = (planos = []) => {
+  const abertos = planos.filter((p) => p.estado === 'andando' || p.estado === 'parado');
+  return abertos.length ? ['  planos começados:', ...abertos.map((p) => `  - #${p.id} ${corta(p.titulo, 120)}${p.estado === 'parado' ? ' (parado)' : ''}${p.nota ? `: ${corta(p.nota, 120)}` : ''}`)] : [];
+};
+
+const resumoDoProjeto = ({ projeto, sessao, planos }, cerebro) => [
   `Projeto ${projeto}.${sessao ? ` Última sessão: ${corta(JSON.stringify(sessao.resumo), 220)}` : ''}`,
+  ...textoDosPlanos(planos),
   `  decisões: node "${cerebro}" ler decisao "projeto_id=eq.${projeto}&order=id.desc&limit=10" · conhecimento: ler conhecimento "select=id,nome,resumo&projeto_id=eq.${projeto}"`,
 ];
 
-// geral = sem frente e sem projeto; inativa ou substituída não entra. Negativação primeiro.
+// geral = sem frente e sem projeto; inativa, substituída, arquivada ou vencida não entra. Negativação primeiro.
 export const gerais = (preferencias) => {
   const substituidas = new Set(preferencias.map((p) => p.substitui).filter(Boolean));
   const validas = preferencias.filter(
-    (p) => !p.frente_id && !p.projeto_id && p.ativa !== false && p.ativa !== 0 && !substituidas.has(p.id) && !String(p.resumo ?? '').startsWith('(antiga'),
+    (p) => !p.frente_id && !p.projeto_id && p.ativa !== false && p.ativa !== 0 && valendo(p) && !substituidas.has(p.id) && !String(p.resumo ?? '').startsWith('(antiga'),
   );
   return [...validas.filter((p) => tipoDe(p) === 'nunca'), ...validas.filter((p) => tipoDe(p) !== 'nunca')];
 };
@@ -85,8 +92,12 @@ export const montarResumo = ({ preferencias, projetos, perfil = [] }, cerebro) =
 };
 
 const lerProjeto = async (projeto) => {
-  const sessoes = await chamar('ler', 'sessao', { filtro: `select=resumo&projeto_id=eq.${projeto}&order=id.desc&limit=1` });
-  return { projeto, sessao: sessoes[0] ?? null };
+  const [sessoes, planos] = await Promise.all([
+    chamar('ler', 'sessao', { filtro: `select=resumo&projeto_id=eq.${projeto}&order=id.desc&limit=1` }),
+    // banco sem a tabela plano ainda (migração 0010 por aplicar): sem planos, sem erro
+    chamar('ler', 'plano', { filtro: `projeto_id=eq.${encodeURIComponent(projeto)}&estado=in.(andando,parado)&order=id` }).catch(() => []),
+  ]);
+  return { projeto, sessao: sessoes[0] ?? null, planos };
 };
 
 // repositório -> projeto, gravado no banco (cerebro projeto <id> <repositorio>)
@@ -99,5 +110,21 @@ export const lerMemoria = async (projetos) => {
     chamar('ler', 'preferencia', { filtro: 'frente_id=is.null&order=id' }),
     chamar('ler', 'perfil', { filtro: 'order=chave' }).catch(() => []),
   ]);
-  return { preferencias: gerais(todas), perfil, projetos: await Promise.all(projetos.map(lerProjeto)) };
+  const preferencias = gerais(todas);
+  const lidos = await Promise.all(projetos.map(lerProjeto));
+  // foram lidas (cerebro memoria): contam como vistas (a revisão não as dá por sem uso)
+  await marcarVistos([...preferencias.map((p) => `preferencia:${p.id}`), ...lidos.flatMap((p) => p.planos.map((x) => `plano:${x.id}`))], chamar);
+  return { preferencias, perfil, projetos: lidos };
+};
+
+// largada: só as negativações gerais, uma linha curta cada; o resto vem pela skill cérebro
+export const textoDasNegativacoes = (preferencias) => {
+  const nunca = gerais(preferencias).filter((p) => tipoDe(p) === 'nunca');
+  return nunca.length ? ['Nunca (valem sempre):', ...nunca.map((p) => `- ${corta(p.resumo ?? p.regra, 110)}`)].join('\n') : '';
+};
+
+export const lerNegativacoes = async () => {
+  const todas = await chamar('ler', 'preferencia', { filtro: 'frente_id=is.null&order=id' });
+  await marcarVistos(gerais(todas).filter((p) => tipoDe(p) === 'nunca').map((p) => `preferencia:${p.id}`), chamar);
+  return textoDasNegativacoes(todas);
 };

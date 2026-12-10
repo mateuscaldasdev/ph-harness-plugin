@@ -22,7 +22,7 @@ export const carregarEnv = (ambiente = process.env, arquivo = ambiente.HARNESS_E
 };
 carregarEnv();
 
-export const TABELAS = ['frente', 'projeto', 'decisao', 'preferencia', 'atividade', 'verificacao', 'licao', 'sessao', 'conhecimento', 'skill', 'perfil', 'evento', 'pedaco', 'ligacao', 'vetor'];
+export const TABELAS = ['frente', 'projeto', 'decisao', 'preferencia', 'atividade', 'verificacao', 'licao', 'sessao', 'conhecimento', 'skill', 'perfil', 'evento', 'pedaco', 'ligacao', 'vetor', 'plano'];
 
 const AJUDA = `uso:
   cerebro ping
@@ -39,10 +39,12 @@ const AJUDA = `uso:
   cerebro cadeia <skill | frente | "pedido">   skills em ordem pelas ligações (as etapas da ficha)
   cerebro plugue <nome> <arquivo.md>        gatilhos próprios da skill (formato Gatilho → ação)
   cerebro buscar "<assunto>" [--arquivo <caminho>]   o que o banco tem do assunto (recepção, etapa)
+  cerebro memoria                           perfil, preferências gerais, última sessão e planos começados desta pasta
   cerebro pedacos <arquivo> [--projeto <id>]   quebra o arquivo em pedaços no banco (o mesmo texto não duplica)
   cerebro ligar '[{"de":"pedaco:40","para":"conceito:banner","tipo":"cita"}]'   liga nós do grafo
   cerebro projeto <id> <repositorio> ["nome"]   liga o repositório git (nome do remoto origin) ao projeto
-banco: por padrão um arquivo no PC (~/.ph-harness/cerebro.db). Banco num servidor seu (Docker):
+  cerebro banco aqui                        copia o banco para <projeto>/.harness/cerebro.db (não apaga o original)
+banco: por padrão um arquivo no PC: <projeto>/.harness/cerebro.db se existir, senão ~/.ph-harness/cerebro.db. Banco num servidor seu (Docker):
   node "${join(import.meta.dirname, 'instalar-banco.mjs')}" --servidor --url https://...
 tabelas: ${TABELAS.join(', ')}`;
 
@@ -143,6 +145,11 @@ const principal = async ([acao, tabela, ...resto]) => {
     const onde = modoLocal() ? `arquivo no PC (${(await import('./banco-local.mjs')).caminhoDoBanco()})` : process.env.HARNESS_API_URL;
     return `ok, banco: ${onde}. Projetos: ${projetos.map((p) => p.id).join(', ') || 'nenhum'}`;
   }
+  if (acao === 'banco' && tabela === 'aqui') {
+    const { raiz } = await import('../hooks/lib.mjs');
+    const { origem, destino, gitignore } = (await import('./banco-local.mjs')).trazerParaProjeto(raiz());
+    return `banco copiado de ${origem} para ${destino} (o original ficou)${gitignore ? '; .gitignore ganhou /.harness/cerebro.db*' : ''}. Daqui em diante, nesta pasta, o harness usa o novo.`;
+  }
   if (acao === '__chamar') {
     const { acao: a, tabela: t, filtro, dados } = JSON.parse(tabela);
     return JSON.stringify(await chamar(a, t, { filtro, dados }));
@@ -176,6 +183,13 @@ const principal = async ([acao, tabela, ...resto]) => {
     const feitos = (await Promise.all(citadas.map(async (n) => ({ n, lista: await feitosCom(n, chamar) })))).filter((x) => x.lista.length);
     const extra = feitos.map((x) => `Já feito com ${x.n}: ${x.lista.slice(0, 5).join(' · ')}`).join('\n');
     return [texto, extra].filter(Boolean).join('\n\n') || 'nada no banco para este assunto';
+  }
+  if (acao === 'memoria') {
+    // o que saiu da largada, sob demanda: perfil, preferências gerais, última sessão, planos começados
+    const { lerMapa, lerMemoria, montarResumo, projetosDaPasta } = await import('./memoria.mjs');
+    const { config, raiz } = await import('../hooks/lib.mjs');
+    const projetos = projetosDaPasta(raiz(), { ...(await lerMapa()), ...config().projetos });
+    return montarResumo(await lerMemoria(projetos), fileURLToPath(import.meta.url));
   }
   if (acao === 'pedacos') {
     const args = [tabela, ...resto].filter((x) => x !== undefined);

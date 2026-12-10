@@ -20,4 +20,4 @@ if (atividade?.estado === 'andando' && atividade.aprovada === true) process.exit
 const motivo = !atividade || atividade.estado !== 'andando'
   ? 'não há ordem aberta neste projeto.'
   : 'a ficha da ordem ainda não foi aprovada pelo cliente.';
-bloquear('porta', `Produção fechada: ${motivo}`, 'siga a skill ph-harness:linha (recepção, entrevista, decupagem) e só escreva no projeto depois do ok do cliente na ficha.');
+bloquear('porta', `Produção fechada: ${motivo}`, 'siga a skill ph-harness:cerebro (recepção, entrevista, ficha) e só escreva no projeto depois do ok do cliente na ficha.');

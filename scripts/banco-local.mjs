@@ -1,10 +1,11 @@
-// Banco no PC do cliente: um arquivo SQLite (~/.ph-harness/cerebro.db), aberto pelo próprio Node
+// Banco no PC do cliente: um arquivo SQLite (<projeto>/.harness/cerebro.db ou ~/.ph-harness/cerebro.db), aberto pelo próprio Node
 // (node:sqlite, Node 22.13 ou mais novo). Sem Docker, sem servidor, sem instalar nada.
 // Entende o mesmo pedaço da linguagem de filtros da API do servidor (PostgREST) que o cérebro usa:
 //   select=a,b · col=eq.x · neq · gt · gte · lt · lte · like · ilike · in.(a,b) · is.null · not.is.null
 //   order=a,b.desc · limit=N · on_conflict=col
 // A API não apaga, e este também não: só ler, gravar, juntar e atualizar.
-import { mkdirSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { NEGACAO } from './busca.mjs';
@@ -54,6 +55,9 @@ create index if not exists ligacao_de on ligacao (de);
 create index if not exists ligacao_para on ligacao (para);
 create table if not exists vetor (chave text primary key, modelo text not null, hash text not null, dados text not null,
   atualizado_em text not null default ${AGORA});
+create table if not exists plano (id integer primary key autoincrement, projeto_id text references projeto(id), titulo text not null, nota text,
+  estado text not null default 'andando' check (estado in ('andando','parado','feito','arquivado')), origem text not null unique,
+  criado_em text not null default ${AGORA}, atualizado_em text not null default ${AGORA}, visto_em text);
 `;
 
 // Memória 2.0 (igual a db/migrations/0007_memoria2.sql): colunas novas na preferência, só acrescenta
@@ -65,10 +69,19 @@ const COLUNAS_NOVAS = [
   ['preferencia', 'ativa', 'integer not null default 1'],
   // skill graph (0009): gatilhos próprios da skill
   ['skill', 'plugue', 'text'],
+  // memória curta e longa (0010): validade e arquivo; decisão ganha origem (a passagem não duplica)
+  ...['preferencia', 'decisao', 'conhecimento'].flatMap((t) => [
+    [t, 'visto_em', 'text'],
+    [t, 'vale_ate', 'text'],
+    [t, 'arquivado', 'integer not null default 0'],
+  ]),
+  ['decisao', 'origem', 'text'],
+  ['decisao', 'substitui', 'integer references decisao(id)'],
 ];
 const migrar = (db) => {
   const novas = COLUNAS_NOVAS.filter(([t, c]) => !colunas(db, t).includes(c));
   for (const [t, c, def] of novas) db.exec(`alter table ${t} add column ${c} ${def}`);
+  db.exec('create unique index if not exists decisao_origem_unica on decisao (origem)');
   if (!novas.some(([, c]) => c === 'tipo')) return;
   // primeira vez: preferências que começam por nunca/não viram negativação, e a lição vira negativação
   const marcar = db.prepare("update preferencia set tipo = 'nunca' where id = ?");
@@ -79,10 +92,45 @@ const migrar = (db) => {
 
 // colunas guardadas como texto JSON (jsonb no servidor) e como 0/1 (boolean no servidor)
 const JSON_COL = { projeto: ['resumo'], atividade: ['pronto'], sessao: ['resumo'], skill: ['arquivos', 'pronto', 'lints', 'recebe', 'entrega'], evento: ['detalhe'] };
-const BOOL_COL = { verificacao: ['passou'], evento: ['passou'], preferencia: ['ativa'], pedaco: ['ativo'] };
-const CHAVE = { skill: 'nome', perfil: 'chave', pedaco: 'chave', ligacao: 'chave', vetor: 'chave' };
+const BOOL_COL = { verificacao: ['passou'], evento: ['passou'], preferencia: ['ativa', 'arquivado'], decisao: ['arquivado'], conhecimento: ['arquivado'], pedaco: ['ativo'] };
+const CHAVE = { skill: 'nome', perfil: 'chave', pedaco: 'chave', ligacao: 'chave', vetor: 'chave', plano: 'origem' };
 
-export const caminhoDoBanco = (ambiente = process.env) => ambiente.HARNESS_DB || join(homedir(), '.ph-harness', 'cerebro.db');
+// ponto único: HARNESS_DB; senão <projeto>/.harness/cerebro.db, se existir; senão ~/.ph-harness/cerebro.db
+export const bancoDoProjeto = (projeto) => join(projeto, '.harness', 'cerebro.db');
+export const caminhoDoBanco = (ambiente = process.env, casa = homedir()) => {
+  if (ambiente.HARNESS_DB) return ambiente.HARNESS_DB;
+  const doProjeto = bancoDoProjeto(ambiente.CLAUDE_PROJECT_DIR || process.cwd());
+  return existsSync(doProjeto) ? doProjeto : join(casa, '.ph-harness', 'cerebro.db');
+};
+
+// cerebro banco aqui: copia o banco atual para <projeto>/.harness/cerebro.db (o original fica) e o tira do git.
+// VACUUM INTO tira uma foto consistente, com o que ainda está no -wal; não sobrescreve um que já exista.
+export const trazerParaProjeto = (projeto, ambiente = process.env, casa = homedir()) => {
+  const destino = bancoDoProjeto(projeto);
+  if (existsSync(destino)) throw new Error(`já existe ${destino}; não sobrescrevo`);
+  const origem = caminhoDoBanco({ ...ambiente, CLAUDE_PROJECT_DIR: projeto }, casa);
+  if (!existsSync(origem)) throw new Error(`não há banco em ${origem} para copiar`);
+  mkdirSync(dirname(destino), { recursive: true });
+  const db = new DatabaseSync(origem);
+  try {
+    db.exec('pragma busy_timeout = 5000');
+    db.prepare('vacuum into ?').run(destino);
+  } finally {
+    db.close();
+  }
+  return { origem, destino, gitignore: tirarDoGit(projeto) };
+};
+
+// o banco (e os -wal/-shm) fora do git do projeto: linha no .gitignore se ainda não estiver ignorado
+const tirarDoGit = (projeto) => {
+  const ignorado = (rel) => spawnSync('git', ['-C', projeto, 'check-ignore', '-q', rel]).status === 0;
+  if (ignorado('.harness/cerebro.db') && ignorado('.harness/cerebro.db-wal')) return false;
+  const arq = join(projeto, '.gitignore');
+  const atual = existsSync(arq) ? readFileSync(arq, 'utf8') : '';
+  if (atual.split(/\r?\n/).some((l) => ['.harness/', '/.harness/', '.harness', '/.harness/cerebro.db*', '.harness/cerebro.db*'].includes(l.trim()))) return false;
+  appendFileSync(arq, `${atual && !atual.endsWith('\n') ? '\n' : ''}/.harness/cerebro.db*\n`);
+  return true;
+};
 
 const abertos = new Map();
 export const abrir = (arquivo = caminhoDoBanco()) => {
@@ -175,7 +223,7 @@ export const traduzirFiltro = (db, tabela, filtro = '') => {
   return { onde: onde.length ? ` where ${onde.join(' and ')}` : '', valores, select, ordem, limite, conflito };
 };
 
-const TABELAS = ['frente', 'projeto', 'decisao', 'preferencia', 'atividade', 'verificacao', 'licao', 'sessao', 'conhecimento', 'skill', 'perfil', 'evento', 'pedaco', 'ligacao', 'vetor'];
+const TABELAS = ['frente', 'projeto', 'decisao', 'preferencia', 'atividade', 'verificacao', 'licao', 'sessao', 'conhecimento', 'skill', 'perfil', 'evento', 'pedaco', 'ligacao', 'vetor', 'plano'];
 
 export const chamarLocal = (acao, tabela, { filtro = '', dados, arquivo } = {}) => {
   if (!TABELAS.includes(tabela)) throw new Error(`tabela desconhecida: ${tabela}`);

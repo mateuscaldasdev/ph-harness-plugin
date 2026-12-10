@@ -45,11 +45,13 @@ export const pesos = (buscados, textos) => {
 // chave de cada registro no banco e no grafo: preferencia:12 · decisao:3 · conhecimento:7 · pedaco:4
 export const chave = (tabela, item) => `${tabela}:${item.id}`;
 
+// relevância de um item = soma dos pesos dos termos da mensagem que ele casa.
 // nota mínima: acerto só num termo que aparece em quase tudo não traz a regra (ruído de mensagem curta).
+// cobertura: com 2 termos ou mais, o item precisa cobrir essa fração do peso da mensagem (um termo solto não basta).
 // fora: o que já entrou nesta sessão não entra de novo.
 const melhores = (lista, buscados, texto, limite, { peso = new Map(), minimo = 0, cobertura = 0, fora = new Set(), tabela }) => {
   const total = buscados.reduce((s, b) => s + (peso.get(b) ?? 1), 0);
-  const corte = buscados.length >= 3 ? Math.max(minimo, cobertura * total) : minimo;
+  const corte = buscados.length >= 2 ? Math.max(minimo, cobertura * total) : minimo;
   return lista
     .filter((item) => !fora.has(chave(tabela, item)))
     .map((item) => ({ item, pontos: acertos(buscados, texto(item)).reduce((s, b) => s + (peso.get(b) ?? 1), 0) }))
@@ -59,10 +61,27 @@ const melhores = (lista, buscados, texto, limite, { peso = new Map(), minimo = 0
     .map((x) => x.item);
 };
 
-const LIMITES = { nunca: 6, faca: 6, decisao: 4, conhecimento: 3, pedaco: 3, ligadas: 4 };
+// teto por tipo; o hook da mensagem usa o do config (memoria.limites), mais apertado
+export const LIMITES = { nunca: 6, faca: 6, decisao: 4, conhecimento: 3, pedaco: 3, ligadas: 4 };
 
-// alcance: geral (sem projeto) ou um dos projetos desta pasta; substituída ou inativa não entra
-export const noAlcance = (p, projetos) => p.ativa !== false && p.ativa !== 0 && (!p.projeto_id || projetos.includes(p.projeto_id));
+// valendo: não arquivado e sem "vale até" passado (o vencido sai da busca; nada se apaga)
+const hojeISO = () => new Date().toISOString().slice(0, 10);
+export const valendo = (x, hoje = hojeISO()) => x.arquivado !== true && x.arquivado !== 1 && !(x.vale_ate && String(x.vale_ate).slice(0, 10) < hoje);
+
+// alcance: geral (sem projeto) ou um dos projetos desta pasta; substituída, inativa, arquivada ou vencida não entra
+export const noAlcance = (p, projetos) => p.ativa !== false && p.ativa !== 0 && valendo(p) && (!p.projeto_id || projetos.includes(p.projeto_id));
+
+// a busca entregou: grava "visto por último em" (base da revisão de regra sem uso). Falha não atrapalha a busca.
+export const marcarVistos = async (chaves, chamar, agora = new Date()) => {
+  const porTabela = {};
+  for (const k of chaves) {
+    const [tabela, id] = k.split(':');
+    if (['preferencia', 'decisao', 'conhecimento', 'plano'].includes(tabela) && /^\d+$/.test(id)) (porTabela[tabela] ??= []).push(id);
+  }
+  await Promise.all(
+    Object.entries(porTabela).map(([t, ids]) => chamar('atualizar', t, { filtro: `id=in.(${[...new Set(ids)].join(',')})`, dados: { visto_em: agora.toISOString() } }).catch(() => null)),
+  );
+};
 
 const VAZIO = { nunca: [], faca: [], decisoes: [], conhecimento: [], pedacos: [] };
 const textoDecisao = (d) => `${d.decisao} ${d.porque ?? ''}`;
@@ -73,8 +92,8 @@ const candidatos = ({ preferencias = [], decisoes = [], conhecimento = [], pedac
   const substituidas = new Set(preferencias.map((p) => p.substitui).filter(Boolean));
   return {
     validas: preferencias.filter((p) => noAlcance(p, projetos) && !substituidas.has(p.id)),
-    doProjeto: decisoes.filter((d) => projetos.includes(d.projeto_id)),
-    conhecimento,
+    doProjeto: decisoes.filter((d) => projetos.includes(d.projeto_id) && valendo(d)),
+    conhecimento: conhecimento.filter((c) => valendo(c)),
     pedacos: pedacos.filter((p) => p.ativo !== false && p.ativo !== 0 && (!p.projeto_id || projetos.includes(p.projeto_id))),
   };
 };
@@ -147,28 +166,31 @@ export const formatar = ({ nunca, faca, decisoes, conhecimento, pedacos = [] }, 
 // início da sessão; aqui vem o que depende do assunto (preferências de frente e de projeto, decisões,
 // conhecimento, trechos de arquivo) e, um passo no grafo, o que está ligado a ele.
 // gerais: true traz também as gerais (a busca da recepção, feita pelo comando, olha tudo).
-export const memoriaDoAssunto = async ({ mensagem, buscados = termos(mensagem), arquivo = null }, projetos, chamar, { fora = new Set(), minimo = 0, cobertura = 0, gerais = false, titulo, sentido = true, ajustesSentido } = {}) => {
+export const memoriaDoAssunto = async ({ mensagem, buscados = termos(mensagem), arquivo = null }, projetos, chamar, { fora = new Set(), minimo = 0, cobertura = 0, gerais = false, titulo, sentido = true, ajustesSentido, limites: tetos } = {}) => {
+  const limites = { ...LIMITES, ...tetos };
   if (!buscados.length && !arquivo) return { texto: '', chaves: [] };
-  const emProjeto = projetos.length ? `&projeto_id=in.(${projetos.map(encodeURIComponent).join(',')})` : null;
+  const emProjeto = projetos.length ? `projeto_id=in.(${projetos.map(encodeURIComponent).join(',')})` : null;
   const [todas, decisoes, conhecimento, pedacos] = await Promise.all([
     chamar('ler', 'preferencia', { filtro: 'order=id.desc' }),
-    emProjeto ? chamar('ler', 'decisao', { filtro: `select=id,decisao,porque,projeto_id${emProjeto}&order=id.desc&limit=200` }) : [],
-    emProjeto ? chamar('ler', 'conhecimento', { filtro: `select=id,nome,resumo,projeto_id${emProjeto}` }) : [],
+    emProjeto ? chamar('ler', 'decisao', { filtro: `${emProjeto}&order=id.desc&limit=200` }) : [],
+    emProjeto ? chamar('ler', 'conhecimento', { filtro: emProjeto }) : [],
     chamar('ler', 'pedaco', { filtro: 'select=id,origem,ordem,texto,projeto_id,ativo&ativo=eq.true' }).catch(() => []),
   ]);
   const preferencias = gerais ? todas : todas.filter((p) => p.frente_id || p.projeto_id);
   const dados = { preferencias, decisoes, conhecimento, pedacos };
-  let achado = escopo(dados, { buscados, projetos, fora, minimo, cobertura });
+  let achado = escopo(dados, { buscados, projetos, fora, minimo, cobertura }, limites);
   const { vizinhos } = await import('./grafo.mjs');
   const nos = await vizinhos({ buscados, arquivo, chaves: chavesDe(achado) }, chamar).catch(() => []);
-  if (nos.length) achado = juntarLigadas(achado, nos, dados, { projetos, fora });
+  if (nos.length) achado = juntarLigadas(achado, nos, dados, { projetos, fora }, limites.ligadas);
   // pelo sentido (se a pessoa ligou a Voyage): o que está perto da mensagem, mesmo com outras palavras
   if (sentido) {
     const { nosPeloSentido } = await import('./sentido.mjs');
     const perto = await nosPeloSentido(mensagem ?? buscados.join(' '), chamar, ajustesSentido).catch(() => []);
-    if (perto.length) achado = juntarLigadas(achado, perto, dados, { projetos, fora, via: 'sentido' });
+    if (perto.length) achado = juntarLigadas(achado, perto, dados, { projetos, fora, via: 'sentido' }, limites.ligadas);
   }
-  return { texto: formatar(achado, titulo), chaves: chavesDe(achado) };
+  const chaves = chavesDe(achado);
+  await marcarVistos(chaves, chamar);
+  return { texto: formatar(achado, titulo), chaves };
 };
 
 export const memoriaDaMensagem = async (mensagem, projetos, chamar, opcoes) => (await memoriaDoAssunto({ mensagem }, projetos, chamar, opcoes)).texto;

@@ -9,14 +9,11 @@ import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { frontmatter } from './biblioteca.mjs';
+import { inicioDoProjeto } from './contexto.mjs';
 
-const lerJson = (arq) => {
-  try {
-    return JSON.parse(readFileSync(arq, 'utf8'));
-  } catch {
-    return {};
-  }
-};
+const lerJson = (arq) => { try { return JSON.parse(readFileSync(arq, 'utf8')); } catch { return {}; } };
+// skills que vêm com o Claude: padrão mesmo quando o manifesto da conta não diz a origem
+export const PADRAO_CLAUDE = new Set(['docx', 'pptx', 'xlsx', 'pdf', 'skill-creator', 'deep-research', 'computer-use']);
 const pastas = (dir) => (existsSync(dir) ? readdirSync(dir, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name) : []);
 const arquivos = (dir, ext) => (existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith(ext)) : []);
 export const tokens = (caracteres) => Math.ceil(caracteres / 4);
@@ -73,7 +70,7 @@ export const inventario = (casa = homedir(), projeto = process.env.CLAUDE_PROJEC
       const arq = join(casa, '.claude', 'skills', 'synced', conta, d, 'SKILL.md');
       if (!existsSync(arq)) continue;
       const item = custoDe(arq, d);
-      itens.push({ origem: 'conta', tipo: 'skill', ...item, padrao: String(fontes.get(item.nome) ?? '').startsWith('anthropic') });
+      itens.push({ origem: 'conta', tipo: 'skill', ...item, padrao: String(fontes.get(item.nome) ?? '').startsWith('anthropic') || PADRAO_CLAUDE.has(item.nome) });
     }
   }
   const contexto = [
@@ -253,10 +250,17 @@ export const proporMcp = (base, projetos, aqui) => {
   return ['manter', 'em uso neste projeto'];
 };
 
-export const relatorio = (propostas, dias, anterior = null) => {
-  const total = propostas.reduce((s, p) => s + p.tokens, 0);
-  const economia = propostas.filter((p) => p.acao !== 'manter').reduce((s, p) => s + p.tokens, 0);
-  const linhas = [`## Auditoria da carga (uso nos últimos ${dias} dias)`, `Carga fixa estimada: ~${total} tokens por chat · liberável: ~${economia}`, ...(anterior?.total != null ? [`Antes (auditoria de ${String(anterior.em).slice(0, 10)}): ~${anterior.total} tokens · diferença: ${total - anterior.total >= 0 ? '+' : ''}${total - anterior.total}`] : []), '', '| Item | Origem | Tokens | Usos | Proposta | Por quê |', '|---|---|---|---|---|---|'];
+// medida: { tokens } do início real do chat (contexto.mjs, inicioDoProjeto) ou null: não mediu, não inventa
+export const relatorio = (propostas, dias, anterior = null, medida = null) => {
+  const somar = (lista) => lista.reduce((s, p) => s + p.tokens, 0);
+  const total = somar(propostas);
+  // padrão do Claude nunca entra no liberável, nem se alguém o marcar com outra proposta
+  const economia = somar(propostas.filter((p) => p.acao !== 'manter' && !p.padrao));
+  const mexer = `~${total} tokens (plugins, skills, CLAUDE.md, conectores; ~${somar(propostas.filter((p) => p.padrao))} deles são padrão do Claude e ficam) · liberável: ~${economia}`;
+  const carga = medida?.tokens
+    ? [`Início do chat, medido no histórico deste projeto: ~${medida.tokens} tokens`, `- fixo do Claude Code (não dá para mexer): ~${Math.max(0, medida.tokens - total)} tokens (instruções e ferramentas do próprio Claude Code, a largada dos hooks e a primeira mensagem)`, `- dá para mexer: ${mexer}`]
+    : ['Início do chat: não medido (sem histórico legível deste projeto)', `- dá para mexer (estimado): ${mexer}`];
+  const linhas = [`## Auditoria da carga (uso nos últimos ${dias} dias)`, ...carga, ...(anterior?.total != null ? [`Antes (auditoria de ${String(anterior.em).slice(0, 10)}): ~${anterior.total} tokens · diferença: ${total - anterior.total >= 0 ? '+' : ''}${total - anterior.total}`] : []), '', '| Item | Origem | Tokens | Usos | Proposta | Por quê |', '|---|---|---|---|---|---|'];
   const padrao = propostas.filter((p) => p.padrao);
   for (const p of propostas.filter((x) => !x.padrao)) linhas.push(`| ${p.nome}${p.itens > 1 ? ` (${p.itens})` : ''} | ${p.origem} | ${p.tokens} | ${p.usos} | ${p.acao} | ${p.motivo} |`);
   if (padrao.length) linhas.push(`| padrão do Claude (${padrao.length}): ${padrao.map((p) => p.nome).join(', ')} | app/conta | ${padrao.reduce((s, p) => s + p.tokens, 0)} | - | manter | vem com o Claude; tirar é tirar capacidade do harness |`);
@@ -288,7 +292,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   const casa = homedir();
   const itens = inventario(casa);
   const propostas = propor(itens, usoRecente(casa, dias), undefined, listaManter(casa));
-  const anterior = lerJson(ARQ_AUDITORIA(casa));
-  console.log(argv.includes('--json') ? JSON.stringify(propostas, null, 2) : relatorio(propostas, dias, anterior));
+  const medida = inicioDoProjeto(casa, process.env.CLAUDE_PROJECT_DIR || process.cwd());
+  process.stdout.write(`${argv.includes('--json') ? JSON.stringify({ medida, propostas }, null, 2) : relatorio(propostas, dias, lerJson(ARQ_AUDITORIA(casa)), medida)}\n`);
   if (!argv.includes('--nao-marcar')) marcarAuditado(casa, itens, propostas);
 }

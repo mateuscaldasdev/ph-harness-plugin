@@ -1,7 +1,7 @@
 {
   "guarda": {
     "bash": [
-      { "regra": "push-main", "padrao": "git\\s+push\\b.*\\b(main|master)\\b", "motivo": "push na main/master só com o ok do usuário" },
+      { "regra": "push-main", "padrao": "git\\s+push\\b.*\\b(main|master)\\b", "motivo": "push na main/master só com o ok do usuário", "ok": "\\bpode\\s+(dar|fazer|mandar)?\\s*(o\\s+)?push\\b|\\bpode\\s+publicar\\b|\\bpush\\s+liberado\\b|\\blibero\\s+o\\s+push\\b" },
       { "regra": "push-force", "padrao": "git\\s+push\\b.*(--force|\\s-f\\b)", "motivo": "push forçado apaga histórico de outros" },
       { "regra": "descartar-trabalho", "padrao": "git\\s+(reset\\s+--hard|clean\\s+-[a-z]*f|checkout\\s+--\\s|restore\\s+\\.)", "motivo": "descarta trabalho não commitado, sem volta" },
       { "regra": "apagar-raiz", "padrao": "rm\\s+-[a-z]*r[a-z]*f?\\s+(/|~|\\$HOME|[A-Za-z]:)", "motivo": "apagar fora do repositório" },
@@ -41,12 +41,26 @@
     "ativa": true,
     "voltasPorEtapa": 3
   },
+  "contexto": {
+    "janela": 200000,
+    "emendar": 80000,
+    "aviso": 110000,
+    "fechar": 140000,
+    "maxLinhasLeitura": 400
+  },
+  "revisao": {
+    "dias": 7,
+    "planoParado": 14,
+    "semUso": 90,
+    "maxItens": 10
+  },
   "memoria": {
     "correcao": ["n[aã]o (era|é|e) (isso|assim)","(voc[eê]|tu) errou","(est[aá]|t[aá]) errado","j[aá] (te )?(falei|disse|pedi|expliquei)","eu (j[aá] )?(te )?(disse|falei|pedi) (que|pra|para|isso)","(para|pare) de (fazer|usar|colocar|inventar|perguntar|mudar|mexer)","n[aã]o fa[cç]a (mais )?isso","nunca mais (fa[cç]a|use|coloque|mude|mexa|invente|pergunte)","de novo (isso|esse|essa)","(t[aá]|est[aá]) me confundindo","n[aã]o (é|e) o que eu (pedi|quero|falei)"],
     "preferencia": ["(eu )?prefiro","(eu )?gosto (mais )?(de|do|da|dos|das|que|quando)","(eu )?(quero|queria) que (voc[eê] )?(sempre|nunca)","daqui (pra|para) (frente|diante)","a partir de agora","de agora em diante","toda vez que","sempre que (voc[eê]|for|tiver|precisar)","o padr[aã]o (é|e|vai ser|tem que ser)","(isso|essa|isto|esta) (é|e) uma prefer[eê]ncia"],
     "maxBloqueios": 3,
     "notaMinima": 0,
-    "cobertura": 0.3,
+    "cobertura": 0.4,
+    "limites": { "nunca": 3, "faca": 3, "decisao": 2, "conhecimento": 2, "pedaco": 1, "ligadas": 3 },
     "coberturaArquivo": 0.25,
     "sentido": { "limite": 4, "margem": 0.06, "piso": 0.3 },
     "prazoMs": 6000

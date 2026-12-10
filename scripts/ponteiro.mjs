@@ -20,18 +20,18 @@ export const ponteiro = (atividade, origem = 'startup') => {
   if (!atividade || !ABERTA.has(atividade.estado)) return '';
   const etapas = atividade.etapas ?? [];
   const proxima = etapas.find((e) => !e.feito);
-  const linhas = [
-    origem === 'clear' || origem === 'compact'
-      ? `## Retomada (${origem === 'clear' ? 'depois de /clear' : 'depois de compactar'}): siga daqui, sem refazer o que está feito`
-      : '## Atividade aberta neste projeto',
-    `${atividade.id ?? '?'} · ${corta(atividade.ficha?.sai ?? atividade.resultado ?? '', 160)} · estado: ${atividade.estado}`,
+  const retomada = origem === 'clear' || origem === 'compact';
+  // uma linha: id, estado, próxima etapa (e o que trava, se houver); a ficha inteira está no arquivo
+  const partes = [
+    `${retomada ? `Retomada (${origem === 'clear' ? 'depois de /clear' : 'depois de compactar'}), siga daqui sem refazer o feito:` : 'Atividade aberta:'} ${atividade.id ?? '?'} · estado: ${atividade.estado}`,
+    atividade.estado === 'bloqueada'
+      ? `bloqueada: ${corta((atividade.falhas ?? []).join(' | '), 160)}; diga ao usuário o que falta`
+      : proxima ? `próximo passo: ${proxima.nome}` : 'todas as etapas feitas: rode o pronto e feche',
   ];
-  if ('ficha' in atividade && atividade.aprovada !== true) linhas.push('ficha ainda NÃO aprovada pelo cliente: termine a decupagem e peça o ok por botão; nada de produção antes.');
-  if (atividade.aguardando?.pergunta) linhas.push(`aguardando o cliente: ${corta(atividade.aguardando.pergunta, 200)}`);
-  if (etapas.length) linhas.push(`etapas: ${etapas.map((e) => `${e.feito ? '✓' : e === proxima ? '→' : '·'} ${e.nome}`).join(' ')}`);
-  if (atividade.nota) linhas.push(`nota: ${corta(atividade.nota, 300)}`);
-  if (atividade.skill) linhas.push(`skill: releia .harness/skills/${atividade.skill}/SKILL.md (ou cerebro skill ${atividade.skill})`);
-  if (atividade.estado === 'bloqueada') linhas.push(`bloqueada: ${corta((atividade.falhas ?? []).join(' | '), 300)}. Diga ao usuário o que falta.`);
-  else linhas.push(proxima ? `próximo passo: ${proxima.nome}` : 'todas as etapas feitas: rode o pronto e feche.');
+  if ('ficha' in atividade && atividade.aprovada !== true) partes.push('ficha NÃO aprovada: peça o ok por botão antes de produzir');
+  if (atividade.aguardando?.pergunta) partes.push(`aguardando o cliente: ${corta(atividade.aguardando.pergunta, 120)}`);
+  const linhas = [`${partes.join(' · ')} (ficha: .harness/atividade.json)`];
+  // depois de limpar o chat, o caminho feito e a nota valem a segunda linha
+  if (retomada && etapas.length) linhas.push(`etapas: ${etapas.map((e) => `${e.feito ? '✓' : e === proxima ? '→' : '·'} ${e.nome}`).join(' ')}${atividade.nota ? ` · nota: ${corta(atividade.nota, 200)}` : ''}`);
   return linhas.join('\n');
 };

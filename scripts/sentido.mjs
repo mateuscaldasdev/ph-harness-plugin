@@ -134,16 +134,12 @@ export const nosPeloSentido = async (texto, chamar, ajustes = {}) => {
   return pertos(lista[0], guardados, ajustes).map((n) => n.chave);
 };
 
-// Oferta única: quem ainda não respondeu recebe, no início do chat, o roteiro para oferecer uma vez só;
-// ao entrar no contexto, o perfil já marca "oferecida" (não volta mesmo se a pessoa ignorar).
-export const oferta = async (chamar, scripts = import.meta.dirname) => {
+// Oferta única: quem ainda não respondeu recebe, no início do chat, uma linha que aponta para o roteiro
+// (memoria.md da skill cérebro); ao entrar no contexto, o perfil já marca "oferecida" (não volta mesmo se a pessoa ignorar).
+export const oferta = async (chamar) => {
   if (await ligado(chamar)) return '';
   await chamar('juntar', 'perfil', { dados: { chave: 'sentido', valor: 'oferecida', origem: `inicio ${new Date().toISOString().slice(0, 10)}` } });
-  const sentido = `node "${scripts}/sentido.mjs"`;
-  return `Oferta única desta sessão (uma vez só, num momento calmo, de um jeito leve): busca por sentido.
-Explique antes, em tópicos curtos: hoje eu acho as suas regras pelas palavras e pelas ligações; ligando o sentido, acho também quando você fala de outro jeito (ex.: "destaque do item selecionado" acha "pílula laranja no menu"). Usa a Voyage: grátis até 200 milhões de tokens, precisa de conta e de uma chave (2 minutos; eu abro a página e a janelinha do cofre). Depois pergunte curto, em botão: Ligar · Agora não.
-- Ligar: abra https://dashboard.voyageai.com/organization/api-keys no navegador; a pessoa entra e cria a chave; rode node "${scripts}/cofre.mjs" guardar VOYAGE_API_KEY "Voyage: busca por sentido"; rode ${sentido} configurar voyage; mostre o antes e depois com ${sentido} comparar "<uma mensagem real dela>".
-- Agora não: rode ${sentido} configurar nao (dá para ligar depois).`;
+  return 'Oferta única desta sessão: busca por sentido (uma vez só, num momento calmo); o roteiro está na skill ph-harness:cerebro, memoria.md, "Busca por sentido".';
 };
 
 const principal = async ([acao, arg]) => {

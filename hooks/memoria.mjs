@@ -12,7 +12,7 @@
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { bloquear, config, entrada, raiz } from './lib.mjs';
+import { bloquear, config, entrada, injetar, raiz } from './lib.mjs';
 import { contarBloqueio, ehCorrecao, limpar, marca, marcar, TIPOS } from '../scripts/correcao.mjs';
 import { achar, impressao } from '../scripts/credencial.mjs';
 import { registrar } from '../scripts/evento.mjs';
@@ -25,14 +25,14 @@ const comando = `node "${join(import.meta.dirname, '..', 'scripts', 'correcao.mj
 const guardarNoCofre = `node "${join(import.meta.dirname, '..', 'scripts', 'cofre.mjs')}" guardar`;
 
 const comPrazo = (promessa, ms) => Promise.race([promessa, new Promise((resolve) => setTimeout(() => resolve(null), ms))]);
-const responder = (evento, partes) => {
-  if (partes.length) process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: evento, additionalContext: partes.join('\n') } }));
+const responder = async (evento, partes) => {
+  await injetar(evento, partes.join('\n'), { hook: `memoria ${modo}`, sessao });
   process.exit(0);
 };
 
 // busca pelo assunto, sem repetir o que a sessão já recebeu; anota o que entregou
 // sentido: só na mensagem (abrir arquivo busca por palavra e grafo; poupa a cota da Voyage)
-const buscar = (assunto, titulo, cobertura = ajustes.cobertura ?? 0.3, sentido = true) =>
+const buscar = (assunto, titulo, cobertura = ajustes.cobertura ?? 0.4, sentido = true) =>
   comPrazo(
     (async () => {
       const { chamar } = await import('../scripts/cerebro.mjs');
@@ -40,7 +40,7 @@ const buscar = (assunto, titulo, cobertura = ajustes.cobertura ?? 0.3, sentido =
       const { memoriaDoAssunto } = await import('../scripts/busca.mjs');
       const projetos = projetosDaPasta(raiz(), { ...(await lerMapa()), ...config().projetos });
       const fora = new Set(lerSessao(sessao).entregues);
-      const achado = await memoriaDoAssunto(assunto, projetos, chamar, { fora, minimo: ajustes.notaMinima ?? 0, cobertura, titulo, sentido, ajustesSentido: ajustes.sentido });
+      const achado = await memoriaDoAssunto(assunto, projetos, chamar, { fora, minimo: ajustes.notaMinima ?? 0, cobertura, titulo, sentido, ajustesSentido: ajustes.sentido, limites: ajustes.limites });
       if (achado.chaves.length) anotar(sessao, { entregues: achado.chaves });
       return achado.texto;
     })().catch(() => ''),
@@ -118,7 +118,7 @@ if (modo === 'ler') {
   partes.push(...(await trazidos(prompt)));
   const lido = await buscar({ mensagem: prompt });
   if (lido) partes.push(lido);
-  responder('UserPromptSubmit', partes);
+  await responder('UserPromptSubmit', partes);
 }
 
 
@@ -130,7 +130,7 @@ if (modo === 'arquivo') {
   anotar(sessao, { arquivos: [chave] });
   const { termosDoCaminho } = await import('../scripts/busca.mjs');
   const lido = await buscar({ buscados: termosDoCaminho(caminho), arquivo: caminho }, `Memória deste arquivo (${caminho.split(/[\\/]/).slice(-2).join('/')}, lida pelo hook)`, ajustes.coberturaArquivo ?? 0.25, false);
-  responder('PostToolUse', lido ? [lido] : []);
+  await responder('PostToolUse', lido ? [lido] : []);
 }
 
 if (modo === 'fechar') {

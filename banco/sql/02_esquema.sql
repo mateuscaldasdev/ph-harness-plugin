@@ -194,6 +194,35 @@ create table if not exists vetor (
   atualizado_em timestamptz not null default now()
 );
 
+-- Memória curta e longa (0.18.0): plano começado, validade e arquivo. Aditiva e idempotente; igual ao banco-local.mjs.
+-- visto_em: quando a busca entregou o registro por último · vale_ate: depois disso sai da busca
+-- arquivado: tirado da busca pela revisão (nunca apagado)
+alter table preferencia add column if not exists visto_em timestamptz;
+alter table preferencia add column if not exists vale_ate date;
+alter table preferencia add column if not exists arquivado boolean not null default false;
+alter table decisao add column if not exists visto_em timestamptz;
+alter table decisao add column if not exists vale_ate date;
+alter table decisao add column if not exists arquivado boolean not null default false;
+alter table decisao add column if not exists origem text;
+alter table decisao add column if not exists substitui bigint references decisao(id);   -- decisão trocada por outra (a revisão pergunta)
+create unique index if not exists decisao_origem_unica on decisao (origem);
+alter table conhecimento add column if not exists visto_em timestamptz;
+alter table conhecimento add column if not exists vale_ate date;
+alter table conhecimento add column if not exists arquivado boolean not null default false;
+
+-- plano começado: entra no início do chat enquanto não estiver feito nem arquivado
+create table if not exists plano (
+  id bigserial primary key,
+  projeto_id text references projeto(id),
+  titulo text not null,
+  nota text,
+  estado text not null default 'andando' check (estado in ('andando', 'parado', 'feito', 'arquivado')),
+  origem text not null unique,         -- plano:<projeto>:<titulo em slug>: o mesmo plano atualiza, não duplica
+  criado_em timestamptz not null default now(),
+  atualizado_em timestamptz not null default now(),
+  visto_em timestamptz
+);
+
 grant select, insert, update on all tables in schema public to harness_web;
 grant usage on all sequences in schema public to harness_web;
 notify pgrst, 'reload schema';

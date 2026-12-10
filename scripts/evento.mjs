@@ -5,7 +5,7 @@ import { basename } from 'node:path';
 
 const projetoDaPasta = () => basename(process.env.CLAUDE_PROJECT_DIR || process.cwd());
 
-// tipo: trava · lint · prova · etapa · inspecao · correcao · comportamento
+// tipo: trava · lint · prova · etapa · inspecao · correcao · comportamento · injecao (tokens que um hook pôs no contexto)
 export const montarEvento = ({ tipo, nome, passou = null, detalhe = {}, sessao = null, projeto = null, atividade = null }) => ({
   tipo,
   nome: String(nome).slice(0, 200),
